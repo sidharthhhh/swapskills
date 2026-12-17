@@ -27,6 +27,7 @@ interface OverviewStats {
   completedToday: number;
   openReports: number;
   dauSeries: DauDataPoint[];
+  trustDistribution: { band: string; count: number }[];
   matchFunnel: MatchFunnelData;
 }
 
@@ -52,6 +53,9 @@ interface TrendingSkill {
   id: number;
   name: string;
   category: string;
+  supply: number;
+  demand: number;
+  active_matches: number;
   user_count: number;
 }
 
@@ -92,6 +96,22 @@ const MatchFunnelChart = dynamic(() => import('@/components/charts/MatchFunnelCh
   ssr: false,
   loading: () => <ChartSkeleton />,
 });
+
+const OverviewSkillBalanceChart = dynamic(
+  () => import('@/components/charts/OverviewSkillBalanceChart'),
+  {
+    ssr: false,
+    loading: () => <ChartSkeleton />,
+  }
+);
+
+const OverviewEcosystemChart = dynamic(
+  () => import('@/components/charts/OverviewEcosystemChart'),
+  {
+    ssr: false,
+    loading: () => <ChartSkeleton />,
+  }
+);
 
 const MetricCard = memo(function MetricCard({
   label,
@@ -173,6 +193,7 @@ export default function DashboardOverviewPage() {
         completedToday: d.completed_today ?? 0,
         openReports: d.open_reports ?? 0,
         dauSeries: d.dau_series ?? [],
+        trustDistribution: d.trust_distribution ?? [],
         matchFunnel: d.match_funnel ?? {
           requests: 0,
           accepted: d.active_matches ?? 0,
@@ -210,6 +231,9 @@ export default function DashboardOverviewPage() {
         id: s.id,
         name: s.name,
         category: s.category,
+        supply: s.supply ?? 0,
+        demand: s.demand ?? 0,
+        active_matches: s.active_matches ?? 0,
         user_count: (s.supply ?? 0) + (s.demand ?? 0),
       }));
     },
@@ -230,6 +254,30 @@ export default function DashboardOverviewPage() {
         accepted: stats?.activeMatches ?? 0,
         completed: stats?.completedExchanges ?? 0,
       },
+    [stats]
+  );
+
+  const categoryMix = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const s of trendingSkills ?? []) {
+      const cat = s.category || 'Other';
+      totals.set(cat, (totals.get(cat) ?? 0) + s.user_count);
+    }
+    return Array.from(totals.entries())
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [trendingSkills]);
+
+  const trustBands = useMemo(
+    () =>
+      stats?.trustDistribution?.length
+        ? stats.trustDistribution
+        : [
+            { band: '90-100', count: 0 },
+            { band: '70-89', count: 0 },
+            { band: '50-69', count: 0 },
+            { band: '<50', count: 0 },
+          ],
     [stats]
   );
 
@@ -333,10 +381,24 @@ export default function DashboardOverviewPage() {
           : metricCards.map((card) => <MetricCard key={card.label} {...card} />)}
       </div>
 
-      {/* Charts Row */}
+      {/* Charts Row 1 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {statsLoading ? <ChartSkeleton /> : <DauChart data={dauData} />}
         {statsLoading ? <ChartSkeleton /> : <MatchFunnelChart data={funnelData} />}
+      </div>
+
+      {/* Charts Row 2 */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {skillsLoading ? (
+          <ChartSkeleton />
+        ) : (
+          <OverviewSkillBalanceChart data={trendingSkills ?? []} />
+        )}
+        {statsLoading || skillsLoading ? (
+          <ChartSkeleton />
+        ) : (
+          <OverviewEcosystemChart categories={categoryMix} trustBands={trustBands} />
+        )}
       </div>
 
       {/* Tables Row */}

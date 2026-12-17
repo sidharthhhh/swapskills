@@ -30,7 +30,7 @@ export default function DauChart({ data }: DauChartProps) {
             Daily Active Users
           </h3>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            30-day activity trajectory
+            7-day activity trajectory
           </p>
         </div>
         <span className="text-xs font-mono tabular-nums px-2 py-1 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700">

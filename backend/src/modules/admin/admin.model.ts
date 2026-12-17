@@ -35,6 +35,7 @@ export async function getDashboardStats() {
     totalMatches,
     openReports,
     recentUsers,
+    allUserTrusts,
   ] = await Promise.all([
     prisma.user.count({
       where: { updated_at: { gte: oneDayAgo }, status: 'active' },
@@ -51,7 +52,24 @@ export async function getDashboardStats() {
       where: { updated_at: { gte: sevenDaysAgo } },
       select: { updated_at: true },
     }),
+    prisma.user.findMany({
+      select: { trust_score: true },
+    }),
   ]);
+
+  const trustBuckets = [
+    { band: '90-100', count: 0 },
+    { band: '70-89', count: 0 },
+    { band: '50-69', count: 0 },
+    { band: '<50', count: 0 },
+  ];
+  for (const u of allUserTrusts) {
+    const score = Number(u.trust_score);
+    if (score >= 90) trustBuckets[0].count += 1;
+    else if (score >= 70) trustBuckets[1].count += 1;
+    else if (score >= 50) trustBuckets[2].count += 1;
+    else trustBuckets[3].count += 1;
+  }
 
   // Build 7-day DAU series keyed by YYYY-MM-DD
   const dauByDay = new Map<string, number>();
@@ -77,6 +95,7 @@ export async function getDashboardStats() {
     completed_today: 0,
     open_reports: openReports,
     dau_series,
+    trust_distribution: trustBuckets,
     match_funnel: {
       requests: totalRequests,
       accepted: totalMatches,
