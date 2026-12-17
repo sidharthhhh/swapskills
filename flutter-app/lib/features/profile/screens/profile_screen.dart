@@ -197,7 +197,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
-        child: Column(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 780),
+            child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildHeader(profile),
@@ -212,6 +215,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             const SizedBox(height: 24),
             _buildEndorsementsSection(),
           ],
+            ),
+          ),
         ),
       ),
     );

@@ -20,55 +20,69 @@ interface DauChartProps {
 }
 
 export default function DauChart({ data }: DauChartProps) {
+  const peak = data.reduce((max, item) => (item.count > max ? item.count : max), 0);
+
   return (
-    <div className="glass-panel rounded-xl p-6 flex flex-col h-full">
-      <h3 className="text-base font-bold text-slate-900 dark:text-white mb-5">
-        Daily Active Users (30 days)
-      </h3>
+    <div className="glass-panel rounded-xl p-5 flex flex-col h-full">
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            Daily Active Users
+          </h3>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            30-day activity trajectory
+          </p>
+        </div>
+        <span className="text-xs font-mono tabular-nums px-2 py-1 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700">
+          Peak: {peak.toLocaleString()}
+        </span>
+      </div>
       <div className="h-64 flex-1">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+          <AreaChart data={data} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
             <defs>
-              <linearGradient id="colorCount" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.3}/>
-                <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0}/>
+              <linearGradient id="dauAreaFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#6366f1" stopOpacity={0.22} />
+                <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} className="stroke-slate-200 dark:stroke-slate-700/50" />
+            <CartesianGrid
+              strokeDasharray="3 3"
+              vertical={false}
+              className="stroke-zinc-200 dark:stroke-zinc-800"
+            />
             <XAxis
               dataKey="date"
               axisLine={false}
               tickLine={false}
-              tick={{ fontSize: 12, fill: '#64748b' }}
-              dy={10}
+              tick={{ fontSize: 11, fill: '#71717a' }}
+              dy={8}
             />
             <YAxis
               axisLine={false}
               tickLine={false}
-              tick={{ fontSize: 12, fill: '#64748b' }}
-              dx={-10}
+              allowDecimals={false}
+              tick={{ fontSize: 11, fill: '#71717a' }}
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: 'rgba(15, 23, 42, 0.8)',
-                backdropFilter: 'blur(12px)',
-                border: '1px solid rgba(255,255,255,0.1)',
-                borderRadius: '12px',
-                color: '#fff',
+                backgroundColor: '#18181b',
+                border: '1px solid #27272a',
+                borderRadius: '8px',
+                color: '#fafafa',
                 fontSize: '12px',
-                fontWeight: '600',
-                boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+                fontWeight: 500,
               }}
-              itemStyle={{ color: '#c4b5fd' }}
+              itemStyle={{ color: '#a5b4fc' }}
             />
             <Area
               type="monotone"
               dataKey="count"
-              stroke="#8b5cf6"
-              strokeWidth={3}
+              stroke="#6366f1"
+              strokeWidth={2}
               fillOpacity={1}
-              fill="url(#colorCount)"
-              activeDot={{ r: 6, strokeWidth: 0, fill: '#8b5cf6' }}
+              fill="url(#dauAreaFill)"
+              activeDot={{ r: 5, strokeWidth: 0, fill: '#6366f1' }}
             />
           </AreaChart>
         </ResponsiveContainer>

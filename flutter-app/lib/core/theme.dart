@@ -13,16 +13,27 @@ class AppTheme {
   // Brand color — deep indigo
   static const Color _seedColor = Color(0xFF4F46E5);
 
+  // Light & dark surface tokens for a crisp, modern UI
+  static const Color _lightCanvas = Color(0xFFF8FAFC);
+  static const Color _lightCard = Color(0xFFFFFFFF);
+  static const Color _lightBorder = Color(0xFFE2E8F0);
+
+  static const Color _darkCanvas = Color(0xFF090D16);
+  static const Color _darkCard = Color(0xFF111827);
+  static const Color _darkBorder = Color(0xFF1F2937);
+
   // Light color scheme from seed
   static final ColorScheme _lightColorScheme = ColorScheme.fromSeed(
     seedColor: _seedColor,
     brightness: Brightness.light,
+    surface: _lightCanvas,
   );
 
   // Dark color scheme from seed
   static final ColorScheme _darkColorScheme = ColorScheme.fromSeed(
     seedColor: _seedColor,
     brightness: Brightness.dark,
+    surface: _darkCanvas,
   );
 
   /// Custom text theme using system font with refined weights.
@@ -50,23 +61,36 @@ class AppTheme {
     brightness: Brightness.light,
     colorScheme: _lightColorScheme,
     textTheme: _textTheme,
-    scaffoldBackgroundColor: _lightColorScheme.surface,
+    scaffoldBackgroundColor: _lightCanvas,
     appBarTheme: AppBarTheme(
-      centerTitle: true,
+      centerTitle: false,
       elevation: 0,
-      scrolledUnderElevation: 1,
-      backgroundColor: _lightColorScheme.surface,
+      scrolledUnderElevation: 0,
+      backgroundColor: _lightCard,
       foregroundColor: _lightColorScheme.onSurface,
-      surfaceTintColor: _lightColorScheme.surfaceTint,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
+        color: _lightColorScheme.onSurface,
+      ),
     ),
     cardTheme: CardThemeData(
-      elevation: 2,
-      shadowColor: _lightColorScheme.shadow.withOpacity(0.15),
-      surfaceTintColor: _lightColorScheme.surfaceTint,
+      elevation: 0,
+      color: _lightCard,
+      surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: _lightBorder, width: 1),
       ),
       clipBehavior: Clip.antiAlias,
+    ),
+    tabBarTheme: TabBarThemeData(
+      indicatorSize: TabBarIndicatorSize.label,
+      dividerColor: _lightBorder,
+      labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+      unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -223,23 +247,36 @@ class AppTheme {
     brightness: Brightness.dark,
     colorScheme: _darkColorScheme,
     textTheme: _textTheme,
-    scaffoldBackgroundColor: _darkColorScheme.surface,
+    scaffoldBackgroundColor: _darkCanvas,
     appBarTheme: AppBarTheme(
-      centerTitle: true,
+      centerTitle: false,
       elevation: 0,
-      scrolledUnderElevation: 1,
-      backgroundColor: _darkColorScheme.surface,
+      scrolledUnderElevation: 0,
+      backgroundColor: _darkCard,
       foregroundColor: _darkColorScheme.onSurface,
-      surfaceTintColor: _darkColorScheme.surfaceTint,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
+        color: _darkColorScheme.onSurface,
+      ),
     ),
     cardTheme: CardThemeData(
-      elevation: 2,
-      shadowColor: Colors.black26,
-      surfaceTintColor: _darkColorScheme.surfaceTint,
+      elevation: 0,
+      color: _darkCard,
+      surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: _darkBorder, width: 1),
       ),
       clipBehavior: Clip.antiAlias,
+    ),
+    tabBarTheme: const TabBarThemeData(
+      indicatorSize: TabBarIndicatorSize.label,
+      dividerColor: _darkBorder,
+      labelStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+      unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,

@@ -68,13 +68,19 @@ class ChatListScreen extends ConsumerWidget {
 
     return RefreshIndicator(
       onRefresh: () => ref.read(chatRoomsProvider.notifier).fetchRooms(),
-      child: ListView.builder(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: state.rooms.length,
-        itemBuilder: (context, index) {
-          final room = state.rooms[index];
-          return _ChatRoomTile(room: room);
-        },
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            itemCount: state.rooms.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final room = state.rooms[index];
+              return _ChatRoomTile(room: room);
+            },
+          ),
+        ),
       ),
     );
   }
@@ -89,16 +95,28 @@ class _ChatRoomTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final hasUnread = room.unreadCount > 0;
+    final initial = room.partnerUsername.isNotEmpty
+        ? room.partnerUsername[0].toUpperCase()
+        : '?';
 
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      leading: CircleAvatar(
-        backgroundColor: theme.colorScheme.primaryContainer,
-        child: Icon(
-          Icons.person,
-          color: theme.colorScheme.onPrimaryContainer,
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        leading: CircleAvatar(
+          backgroundColor: hasUnread
+              ? theme.colorScheme.primary
+              : theme.colorScheme.primaryContainer,
+          child: Text(
+            initial,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: hasUnread
+                  ? theme.colorScheme.onPrimary
+                  : theme.colorScheme.onPrimaryContainer,
+            ),
+          ),
         ),
-      ),
       title: Text(
         room.partnerUsername,
         style: theme.textTheme.titleMedium?.copyWith(
@@ -156,7 +174,13 @@ class _ChatRoomTile extends StatelessWidget {
           ],
         ],
       ),
-      onTap: () => context.push('/chat/${room.id}'),
+      onTap: () {
+        final partnerQuery = room.partnerUsername.isNotEmpty
+            ? '?partner=${Uri.encodeComponent(room.partnerUsername)}'
+            : '';
+        context.push('/chat/${room.id}$partnerQuery');
+      },
+    ),
     );
   }
 

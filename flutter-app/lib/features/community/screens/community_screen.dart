@@ -77,13 +77,18 @@ class _CommunitiesTab extends ConsumerWidget {
         return RefreshIndicator(
           onRefresh: () =>
               ref.read(communitiesProvider.notifier).refresh(),
-          child: ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: communities.length,
-            itemBuilder: (context, index) {
-              final community = communities[index];
-              return _CommunityTile(community: community);
-            },
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 780),
+              child: ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: communities.length,
+                itemBuilder: (context, index) {
+                  final community = communities[index];
+                  return _CommunityTile(community: community);
+                },
+              ),
+            ),
           ),
         );
       },
@@ -134,13 +139,18 @@ class _TrendingTab extends ConsumerWidget {
 
         return RefreshIndicator(
           onRefresh: () async => ref.invalidate(trendingPostsProvider),
-          child: ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: posts.length,
-            itemBuilder: (context, index) {
-              final post = posts[index];
-              return _TrendingPostCard(post: post, rank: index + 1);
-            },
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 780),
+              child: ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: posts.length,
+                itemBuilder: (context, index) {
+                  final post = posts[index];
+                  return _TrendingPostCard(post: post, rank: index + 1);
+                },
+              ),
+            ),
           ),
         );
       },

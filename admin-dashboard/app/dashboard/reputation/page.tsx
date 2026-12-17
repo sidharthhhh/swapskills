@@ -1,11 +1,19 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
 import { TrendingUp, AlertTriangle, Clock, Ghost } from 'lucide-react';
 import api from '@/lib/api';
-import TrustDistChart, { TrustDistData } from '@/components/charts/TrustDistChart';
+import type { TrustDistData } from '@/components/charts/TrustDistChart';
 import { cn } from '@/lib/utils';
+
+const TrustDistChart = dynamic(() => import('@/components/charts/TrustDistChart'), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[280px] animate-pulse bg-zinc-100 dark:bg-zinc-800/60 rounded-xl" />
+  ),
+});
 
 interface ReputationStats {
   average_trust_score: number;

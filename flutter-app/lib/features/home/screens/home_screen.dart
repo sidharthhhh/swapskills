@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/theme.dart';
+import '../../../services/socket_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../matching/screens/matches_screen.dart';
+import '../../chat/providers/chat_provider.dart';
 import '../../chat/screens/chat_list_screen.dart';
 import '../../community/screens/community_screen.dart';
 import '../../profile/providers/profile_provider.dart';
@@ -21,6 +24,14 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _currentIndex = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(socketServiceProvider).connect();
+    });
+  }
+
   final List<Widget> _screens = const [
     MatchesScreen(embedded: true),
     ChatListScreen(),
@@ -28,11 +39,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ProfileScreen(),
   ];
 
+  void _onSelectTab(int index) {
+    setState(() => _currentIndex = index);
+    if (index == 1) {
+      ref.read(chatRoomsProvider.notifier).fetchRooms();
+    }
+  }
+
   String _getGreeting() {
     final hour = DateTime.now().hour;
     if (hour < 12) return 'Good morning';
     if (hour < 17) return 'Good afternoon';
     return 'Good evening';
+  }
+
+  Widget _buildChatIcon(bool selected, int unreadChatCount) {
+    final icon = Icon(selected ? Icons.chat_bubble : Icons.chat_bubble_outline);
+    if (unreadChatCount <= 0) return icon;
+    return Badge(
+      label: Text(
+        unreadChatCount > 99 ? '99+' : unreadChatCount.toString(),
+        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+      ),
+      child: icon,
+    );
   }
 
   @override
@@ -43,124 +73,130 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final authUsername = authState is AuthAuthenticated ? authState.username : '';
     final username = authUsername.isNotEmpty ? authUsername : (profile?.username ?? '');
 
-    // Trigger initial notifications fetch so unread badge stays up to date.
+    // Trigger initial notifications & rooms state so badges stay up to date.
     ref.watch(notificationsProvider);
     final unreadCount = ref.watch(unreadNotificationCountProvider);
-    final isWide = MediaQuery.of(context).size.width >= 840;
+    final roomsState = ref.watch(chatRoomsProvider);
+    final unreadChatCount = roomsState.rooms.fold<int>(
+      0,
+      (sum, room) => sum + room.unreadCount,
+    );
 
-    return Scaffold(
-      body: Row(
-        children: [
-          if (isWide)
-            NavigationRail(
-              selectedIndex: _currentIndex,
-              onDestinationSelected: (index) {
-                setState(() => _currentIndex = index);
-              },
-              labelType: NavigationRailLabelType.all,
-              leading: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [colorScheme.primary, colorScheme.tertiary],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 840;
+
+        return Scaffold(
+          body: Row(
+            children: [
+              if (isWide)
+                NavigationRail(
+                  selectedIndex: _currentIndex,
+                  onDestinationSelected: _onSelectTab,
+                  labelType: NavigationRailLabelType.all,
+                  leading: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [colorScheme.primary, colorScheme.tertiary],
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(
+                        Icons.swap_horiz_rounded,
+                        color: colorScheme.onPrimary,
+                      ),
                     ),
-                    borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Icon(
-                    Icons.swap_horiz_rounded,
-                    color: colorScheme.onPrimary,
-                  ),
+                  destinations: [
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.handshake_outlined),
+                      selectedIcon: Icon(Icons.handshake),
+                      label: Text('Matches'),
+                    ),
+                    NavigationRailDestination(
+                      icon: _buildChatIcon(false, unreadChatCount),
+                      selectedIcon: _buildChatIcon(true, unreadChatCount),
+                      label: const Text('Chat'),
+                    ),
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.forum_outlined),
+                      selectedIcon: Icon(Icons.forum),
+                      label: Text('Community'),
+                    ),
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.person_outline),
+                      selectedIcon: Icon(Icons.person),
+                      label: Text('Profile'),
+                    ),
+                  ],
+                ),
+              if (isWide)
+                VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: colorScheme.outlineVariant.withOpacity(0.25),
+                ),
+              Expanded(
+                child: Column(
+                  children: [
+                    _buildGreetingHeader(context, colorScheme, username, unreadCount),
+                    Expanded(
+                      child: IndexedStack(
+                        index: _currentIndex,
+                        children: _screens,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              destinations: const [
-                NavigationRailDestination(
-                  icon: Icon(Icons.handshake_outlined),
-                  selectedIcon: Icon(Icons.handshake),
-                  label: Text('Matches'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.chat_bubble_outline),
-                  selectedIcon: Icon(Icons.chat_bubble),
-                  label: Text('Chat'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.forum_outlined),
-                  selectedIcon: Icon(Icons.forum),
-                  label: Text('Community'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.person_outline),
-                  selectedIcon: Icon(Icons.person),
-                  label: Text('Profile'),
-                ),
-              ],
-            ),
-          if (isWide)
-            VerticalDivider(
-              width: 1,
-              thickness: 1,
-              color: colorScheme.outlineVariant.withOpacity(0.25),
-            ),
-          Expanded(
-            child: Column(
-              children: [
-                _buildGreetingHeader(context, colorScheme, username, unreadCount),
-                Expanded(
-                  child: IndexedStack(
-                    index: _currentIndex,
-                    children: _screens,
-                  ),
-                ),
-              ],
-            ),
+            ],
           ),
-        ],
-      ),
-      bottomNavigationBar: isWide
-          ? null
-          : Container(
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(
-                    color: colorScheme.outlineVariant.withOpacity(0.3),
-                    width: 0.5,
+          bottomNavigationBar: isWide
+              ? null
+              : Container(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(
+                        color: colorScheme.outlineVariant.withOpacity(0.3),
+                        width: 0.5,
+                      ),
+                    ),
+                  ),
+                  child: NavigationBar(
+                    height: 68,
+                    selectedIndex: _currentIndex,
+                    onDestinationSelected: _onSelectTab,
+                    animationDuration: const Duration(milliseconds: 280),
+                    destinations: [
+                      const NavigationDestination(
+                        icon: Icon(Icons.handshake_outlined),
+                        selectedIcon: Icon(Icons.handshake),
+                        label: 'Matches',
+                      ),
+                      NavigationDestination(
+                        icon: _buildChatIcon(false, unreadChatCount),
+                        selectedIcon: _buildChatIcon(true, unreadChatCount),
+                        label: 'Chat',
+                      ),
+                      const NavigationDestination(
+                        icon: Icon(Icons.forum_outlined),
+                        selectedIcon: Icon(Icons.forum),
+                        label: 'Community',
+                      ),
+                      const NavigationDestination(
+                        icon: Icon(Icons.person_outline),
+                        selectedIcon: Icon(Icons.person),
+                        label: 'Profile',
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              child: NavigationBar(
-                height: 68,
-                selectedIndex: _currentIndex,
-                onDestinationSelected: (index) {
-                  setState(() => _currentIndex = index);
-                },
-                animationDuration: const Duration(milliseconds: 350),
-                destinations: const [
-                  NavigationDestination(
-                    icon: Icon(Icons.handshake_outlined),
-                    selectedIcon: Icon(Icons.handshake),
-                    label: 'Matches',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.chat_bubble_outline),
-                    selectedIcon: Icon(Icons.chat_bubble),
-                    label: 'Chat',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.forum_outlined),
-                    selectedIcon: Icon(Icons.forum),
-                    label: 'Community',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.person_outline),
-                    selectedIcon: Icon(Icons.person),
-                    label: 'Profile',
-                  ),
-                ],
-              ),
-            ),
+        );
+      },
     );
   }
 
@@ -235,6 +271,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ],
             ),
           ),
+          IconButton(
+            onPressed: () {
+              final isDark = Theme.of(context).brightness == Brightness.dark;
+              ref.read(themeModeProvider.notifier).state =
+                  isDark ? ThemeMode.light : ThemeMode.dark;
+            },
+            tooltip: Theme.of(context).brightness == Brightness.dark
+                ? 'Switch to light theme'
+                : 'Switch to dark theme',
+            style: IconButton.styleFrom(
+              backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.55),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: Icon(
+              Theme.of(context).brightness == Brightness.dark
+                  ? Icons.light_mode_outlined
+                  : Icons.dark_mode_outlined,
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 6),
           IconButton(
             onPressed: () => context.push('/search'),
             tooltip: 'Search users',

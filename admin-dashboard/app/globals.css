@@ -3,30 +3,42 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
   body {
-    /* Rely on layout classes for bg and color to allow dark mode switching easily */
-    @apply antialiased transition-colors duration-300;
+    @apply antialiased transition-colors duration-200;
   }
 }
 
 @layer utilities {
+  /* Crisp industrial surface card used across all dashboard panels */
   .glass-panel {
-    @apply bg-white/70 dark:bg-slate-900/60 backdrop-blur-xl border border-white/20 dark:border-slate-700/50 shadow-sm transition-all duration-300;
+    @apply bg-white dark:bg-zinc-900/95 border border-zinc-200/90 dark:border-zinc-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors duration-200;
   }
-  
+
   .glass-panel:hover {
-    @apply shadow-md border-primary-500/30 dark:border-primary-500/30 bg-white/80 dark:bg-slate-900/80;
+    @apply border-zinc-300 dark:border-zinc-700;
+  }
+
+  .surface-muted {
+    @apply bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800;
   }
 
   .text-gradient {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-primary-600 to-purple-600 dark:from-primary-400 dark:to-purple-400;
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-violet-600 dark:from-indigo-400 dark:to-violet-400;
+  }
+
+  .cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: 0 56px;
   }
 }
 
-/* Custom Scrollbar for a premium feel */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -34,9 +46,9 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  @apply bg-slate-200 dark:bg-slate-800 rounded-full transition-colors;
+  @apply bg-zinc-300/80 dark:bg-zinc-700/80 rounded-full;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  @apply bg-slate-300 dark:bg-slate-700;
+  @apply bg-zinc-400 dark:bg-zinc-600;
 }

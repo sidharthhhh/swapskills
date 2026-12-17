@@ -141,24 +141,27 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: FadeTransition(
-                opacity: _fadeAnimation,
-                child: SlideTransition(
-                  position: _slideAnimation,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // Header
-                      _buildHeader(context, colorScheme),
-                      const SizedBox(height: 40),
-                      // Register card
-                      _buildRegisterCard(
-                          context, colorScheme, isLoading, error),
-                      const SizedBox(height: 24),
-                      // Login link
-                      _buildLoginLink(context),
-                    ],
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: FadeTransition(
+                  opacity: _fadeAnimation,
+                  child: SlideTransition(
+                    position: _slideAnimation,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        // Header
+                        _buildHeader(context, colorScheme),
+                        const SizedBox(height: 40),
+                        // Register card
+                        _buildRegisterCard(
+                            context, colorScheme, isLoading, error),
+                        const SizedBox(height: 24),
+                        // Login link
+                        _buildLoginLink(context),
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useCallback, useMemo, memo } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -15,6 +15,7 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
+  X,
 } from 'lucide-react';
 import { AdminRole } from '@/lib/auth';
 import { hasAccess, Feature } from '@/lib/rbac';
@@ -41,38 +42,66 @@ const NAV_ITEMS: NavItem[] = [
 
 interface SidebarProps {
   role: AdminRole;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
-export default function Sidebar({ role }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState(false);
-  const pathname = usePathname();
-
-  const accessibleItems = NAV_ITEMS.filter((item) => hasAccess(role, item.feature));
-
+const SidebarContent = memo(function SidebarContent({
+  accessibleItems,
+  pathname,
+  collapsed,
+  onToggleCollapse,
+  onNavigate,
+  isMobile,
+}: {
+  accessibleItems: NavItem[];
+  pathname: string;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  onNavigate?: () => void;
+  isMobile?: boolean;
+}) {
   return (
-    <aside
-      className={cn(
-        'h-screen sticky top-0 flex flex-col glass-panel border-r border-y-0 border-l-0 z-20 transition-all duration-300',
-        collapsed ? 'w-20' : 'w-64'
-      )}
-    >
-      {/* Logo */}
-      <div className="flex items-center h-16 px-6 border-b border-white/20 dark:border-slate-700/50">
-        {!collapsed && (
-          <span className="text-xl font-black text-transparent bg-clip-text bg-gradient-to-r from-primary-500 to-purple-500 tracking-tight">
-            SkillSwap Admin
-          </span>
-        )}
-        {collapsed && (
-          <span className="text-xl font-black text-transparent bg-clip-text bg-gradient-to-br from-primary-500 to-purple-500 mx-auto">
+    <div className="flex flex-col h-full bg-white dark:bg-zinc-900 border-r border-zinc-200/90 dark:border-zinc-800">
+      {/* Brand Header */}
+      <div className="flex items-center justify-between h-14 px-4 border-b border-zinc-200/80 dark:border-zinc-800">
+        <Link
+          href="/dashboard"
+          onClick={onNavigate}
+          className={cn(
+            'flex items-center gap-2.5 min-w-0',
+            collapsed && !isMobile && 'mx-auto'
+          )}
+        >
+          <div className="w-7 h-7 rounded-lg bg-zinc-900 dark:bg-indigo-500 flex items-center justify-center text-white text-xs font-bold tracking-tight shrink-0 shadow-sm">
             SS
-          </span>
+          </div>
+          {(!collapsed || isMobile) && (
+            <div className="flex items-baseline gap-1.5 min-w-0">
+              <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 tracking-tight truncate">
+                SwapSkills
+              </span>
+              <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400">
+                Ops
+              </span>
+            </div>
+          )}
+        </Link>
+
+        {isMobile && onNavigate && (
+          <button
+            onClick={onNavigate}
+            className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            aria-label="Close navigation menu"
+          >
+            <X className="w-4 h-4" />
+          </button>
         )}
       </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto py-6 px-3">
-        <ul className="space-y-1.5">
+      {/* Navigation Links */}
+      <nav className="flex-1 overflow-y-auto py-3 px-2.5">
+        <ul className="space-y-0.5">
           {accessibleItems.map((item) => {
             const Icon = item.icon;
             const isActive =
@@ -83,20 +112,29 @@ export default function Sidebar({ role }: SidebarProps) {
               <li key={item.href}>
                 <Link
                   href={item.href}
+                  onClick={onNavigate}
                   className={cn(
-                    'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 relative group',
+                    'flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors relative',
                     isActive
-                      ? 'bg-gradient-to-r from-primary-500/10 to-purple-500/10 dark:from-primary-500/20 dark:to-purple-500/20 text-primary-700 dark:text-primary-300 shadow-sm ring-1 ring-primary-500/20'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-zinc-100 dark:bg-zinc-800/90 text-zinc-950 dark:text-white'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50 hover:text-zinc-900 dark:hover:text-zinc-100',
+                    collapsed && !isMobile && 'justify-center px-2'
                   )}
-                  title={collapsed ? item.label : undefined}
+                  title={collapsed && !isMobile ? item.label : undefined}
                 >
-                  <Icon className={cn("w-5 h-5 flex-shrink-0 transition-transform duration-300 group-hover:scale-110", isActive && "text-primary-600 dark:text-primary-400")} />
-                  {!collapsed && <span className="truncate">{item.label}</span>}
-                  
-                  {/* Active Indicator Line */}
-                  {isActive && !collapsed && (
-                    <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-gradient-to-b from-primary-500 to-purple-500 rounded-r-full" />
+                  <Icon
+                    className={cn(
+                      'w-4 h-4 shrink-0',
+                      isActive
+                        ? 'text-indigo-600 dark:text-indigo-400'
+                        : 'text-zinc-400 dark:text-zinc-500'
+                    )}
+                  />
+                  {(!collapsed || isMobile) && (
+                    <span className="truncate">{item.label}</span>
+                  )}
+                  {isActive && (!collapsed || isMobile) && (
+                    <span className="ml-auto w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400" />
                   )}
                 </Link>
               </li>
@@ -105,23 +143,79 @@ export default function Sidebar({ role }: SidebarProps) {
         </ul>
       </nav>
 
-      {/* Collapse Toggle */}
-      <div className="p-4 border-t border-white/20 dark:border-slate-700/50">
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          className="flex items-center justify-center w-full p-2.5 rounded-xl text-slate-500 dark:text-slate-400 bg-slate-100/50 dark:bg-slate-800/50 hover:bg-slate-200/50 dark:hover:bg-slate-700/50 hover:text-slate-900 dark:hover:text-white transition-all duration-300 shadow-sm"
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          {collapsed ? (
-            <ChevronRight className="w-5 h-5" />
-          ) : (
-            <div className="flex items-center gap-2">
-              <ChevronLeft className="w-5 h-5" />
-              <span className="text-sm font-medium">Collapse</span>
-            </div>
-          )}
-        </button>
-      </div>
-    </aside>
+      {/* Collapse Toggle (Desktop) */}
+      {!isMobile && (
+        <div className="p-2.5 border-t border-zinc-200/80 dark:border-zinc-800">
+          <button
+            onClick={onToggleCollapse}
+            className="flex items-center justify-center w-full gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed ? (
+              <ChevronRight className="w-4 h-4" />
+            ) : (
+              <>
+                <ChevronLeft className="w-4 h-4" />
+                <span>Collapse</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+});
+
+export default function Sidebar({ role, mobileOpen = false, onCloseMobile }: SidebarProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  const pathname = usePathname();
+
+  const accessibleItems = useMemo(
+    () => NAV_ITEMS.filter((item) => hasAccess(role, item.feature)),
+    [role]
+  );
+
+  const toggleCollapse = useCallback(() => {
+    setCollapsed((prev) => !prev);
+  }, []);
+
+  return (
+    <>
+      {/* Desktop Sidebar */}
+      <aside
+        className={cn(
+          'hidden md:block h-screen sticky top-0 shrink-0 z-20 transition-[width] duration-200',
+          collapsed ? 'w-16' : 'w-60'
+        )}
+      >
+        <SidebarContent
+          accessibleItems={accessibleItems}
+          pathname={pathname}
+          collapsed={collapsed}
+          onToggleCollapse={toggleCollapse}
+        />
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-zinc-950/50 backdrop-blur-[1px]"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <aside className="relative w-64 max-w-[80vw] h-full z-50">
+            <SidebarContent
+              accessibleItems={accessibleItems}
+              pathname={pathname}
+              collapsed={false}
+              onToggleCollapse={toggleCollapse}
+              onNavigate={onCloseMobile}
+              isMobile
+            />
+          </aside>
+        </div>
+      )}
+    </>
   );
 }

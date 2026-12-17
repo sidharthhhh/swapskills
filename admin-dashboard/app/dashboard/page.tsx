@@ -1,11 +1,20 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { memo, useMemo } from 'react';
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
-import { Users, Handshake, CheckCircle, AlertTriangle, TrendingUp } from 'lucide-react';
+import {
+  Users,
+  Handshake,
+  CheckCircle,
+  AlertTriangle,
+  TrendingUp,
+  ArrowUpRight,
+  RefreshCw,
+} from 'lucide-react';
 import api from '@/lib/api';
-import DauChart from '@/components/charts/DauChart';
-import MatchFunnelChart from '@/components/charts/MatchFunnelChart';
 import { cn } from '@/lib/utils';
 
 interface OverviewStats {
@@ -46,44 +55,106 @@ interface TrendingSkill {
   user_count: number;
 }
 
-function MetricCardSkeleton() {
-  return (
-    <div className="glass-panel rounded-xl p-6 relative overflow-hidden">
-      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer" />
-      <div className="h-4 bg-slate-200/50 dark:bg-slate-700/50 rounded w-1/2 mb-3" />
-      <div className="h-8 bg-slate-200/50 dark:bg-slate-700/50 rounded w-1/3 mb-2" />
-      <div className="h-3 bg-slate-200/50 dark:bg-slate-700/50 rounded w-2/3" />
-    </div>
-  );
-}
-
 function ChartSkeleton() {
   return (
-    <div className="glass-panel rounded-xl p-6 relative overflow-hidden">
-      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer" />
-      <div className="h-4 bg-slate-200/50 dark:bg-slate-700/50 rounded w-1/3 mb-4" />
-      <div className="h-64 bg-slate-200/50 dark:bg-slate-700/50 rounded" />
+    <div className="glass-panel rounded-xl p-5 animate-pulse">
+      <div className="h-4 bg-zinc-200 dark:bg-zinc-800 rounded w-1/3 mb-2" />
+      <div className="h-3 bg-zinc-200 dark:bg-zinc-800 rounded w-1/4 mb-5" />
+      <div className="h-64 bg-zinc-100 dark:bg-zinc-800/60 rounded-lg" />
     </div>
   );
 }
 
-function TableSkeleton() {
+const MetricCardSkeleton = (
+  <div className="glass-panel rounded-xl p-5 animate-pulse">
+    <div className="h-3.5 bg-zinc-200 dark:bg-zinc-800 rounded w-1/2 mb-3" />
+    <div className="h-7 bg-zinc-200 dark:bg-zinc-800 rounded w-1/3 mb-2" />
+    <div className="h-3 bg-zinc-200 dark:bg-zinc-800 rounded w-2/3" />
+  </div>
+);
+
+const TableSkeleton = (
+  <div className="glass-panel rounded-xl p-5 animate-pulse">
+    <div className="h-4 bg-zinc-200 dark:bg-zinc-800 rounded w-1/3 mb-4" />
+    {Array.from({ length: 5 }).map((_, i) => (
+      <div key={i} className="h-9 bg-zinc-100 dark:bg-zinc-800/60 rounded-lg mb-2" />
+    ))}
+  </div>
+);
+
+// Code-split heavy Recharts bundles out of the initial overview chunk
+const DauChart = dynamic(() => import('@/components/charts/DauChart'), {
+  ssr: false,
+  loading: () => <ChartSkeleton />,
+});
+
+const MatchFunnelChart = dynamic(() => import('@/components/charts/MatchFunnelChart'), {
+  ssr: false,
+  loading: () => <ChartSkeleton />,
+});
+
+const MetricCard = memo(function MetricCard({
+  label,
+  value,
+  change,
+  icon: Icon,
+  accentClass,
+  iconBgClass,
+  href,
+  highlightWarning,
+}: {
+  label: string;
+  value: number;
+  change: string;
+  icon: React.ElementType;
+  accentClass: string;
+  iconBgClass: string;
+  href: string;
+  highlightWarning?: boolean;
+}) {
   return (
-    <div className="glass-panel rounded-xl p-6 relative overflow-hidden">
-      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer" />
-      <div className="h-4 bg-slate-200/50 dark:bg-slate-700/50 rounded w-1/3 mb-4" />
-      {Array.from({ length: 5 }).map((_, i) => (
-        <div key={i} className="h-8 bg-slate-200/50 dark:bg-slate-700/50 rounded mb-2" />
-      ))}
-    </div>
+    <Link
+      href={href}
+      className="glass-panel rounded-xl p-5 group block focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+    >
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+          {label}
+        </span>
+        <div className={cn('p-2 rounded-lg', iconBgClass)}>
+          <Icon className={cn('w-4 h-4', accentClass)} />
+        </div>
+      </div>
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100 tracking-tight tabular-nums">
+          {value.toLocaleString()}
+        </p>
+        <ArrowUpRight className="w-3.5 h-3.5 text-zinc-300 dark:text-zinc-600 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 transition-colors" />
+      </div>
+      <p
+        className={cn(
+          'text-xs mt-1.5 tabular-nums',
+          highlightWarning
+            ? 'text-red-600 dark:text-red-400 font-medium'
+            : 'text-zinc-500 dark:text-zinc-400'
+        )}
+      >
+        {change}
+      </p>
+    </Link>
   );
-}
+});
 
 export default function DashboardOverviewPage() {
   const { data: session } = useSession();
   const token = session?.user?.accessToken;
+  const queryClient = useQueryClient();
 
-  const { data: stats, isLoading: statsLoading } = useQuery<OverviewStats>({
+  const {
+    data: stats,
+    isLoading: statsLoading,
+    isFetching: statsFetching,
+  } = useQuery<OverviewStats>({
     queryKey: ['admin', 'overview'],
     queryFn: async () => {
       const res = await api.get('/api/v1/admin/dashboard/stats', {
@@ -108,32 +179,6 @@ export default function DashboardOverviewPage() {
       };
     },
     enabled: !!token,
-    refetchInterval: 60000,
-  });
-
-  const { data: dauData, isLoading: dauLoading } = useQuery<DauDataPoint[]>({
-    queryKey: ['admin', 'dau', stats?.dauSeries],
-    queryFn: async () => {
-      if (stats?.dauSeries && stats.dauSeries.length > 0) {
-        return stats.dauSeries;
-      }
-      return [{ date: new Date().toISOString().split('T')[0], count: stats?.dau ?? 0 }];
-    },
-    enabled: !!token && !!stats,
-    refetchInterval: 60000,
-  });
-
-  const { data: funnelData, isLoading: funnelLoading } = useQuery<MatchFunnelData>({
-    queryKey: ['admin', 'match-funnel', stats?.matchFunnel],
-    queryFn: async () => {
-      return stats?.matchFunnel ?? {
-        requests: 0,
-        accepted: stats?.activeMatches ?? 0,
-        completed: stats?.completedExchanges ?? 0,
-      };
-    },
-    enabled: !!token && !!stats,
-    refetchInterval: 60000,
   });
 
   const { data: recentSignups, isLoading: signupsLoading } = useQuery<RecentSignup[]>({
@@ -141,7 +186,7 @@ export default function DashboardOverviewPage() {
     queryFn: async () => {
       const res = await api.get('/api/v1/admin/users', {
         headers: { Authorization: `Bearer ${token}` },
-        params: { page: 1, limit: 10 },
+        params: { page: 1, limit: 8 },
       });
       return (res.data.data.users ?? []).map((u: any) => ({
         id: u.id?.toString() ?? u.uid,
@@ -151,7 +196,6 @@ export default function DashboardOverviewPage() {
       }));
     },
     enabled: !!token,
-    refetchInterval: 60000,
   });
 
   const { data: trendingSkills, isLoading: skillsLoading } = useQuery<TrendingSkill[]>({
@@ -168,139 +212,163 @@ export default function DashboardOverviewPage() {
       }));
     },
     enabled: !!token,
-    refetchInterval: 60000,
   });
 
-  const metricCards = [
-    {
-      label: 'Total Users',
-      value: stats?.totalUsers ?? 0,
-      change: `+${stats?.newUsersThisWeek ?? 0} this week`,
-      icon: Users,
-      color: 'text-blue-600 dark:text-blue-400',
-      bgColor: 'bg-blue-50 dark:bg-blue-900/20',
-    },
-    {
-      label: 'Active Matches',
-      value: stats?.activeMatches ?? 0,
-      change: `+${stats?.newMatchesToday ?? 0} today`,
-      icon: Handshake,
-      color: 'text-green-600 dark:text-green-400',
-      bgColor: 'bg-green-50 dark:bg-green-900/20',
-    },
-    {
-      label: 'Completed Exchanges',
-      value: stats?.completedExchanges ?? 0,
-      change: `+${stats?.completedToday ?? 0} today`,
-      icon: CheckCircle,
-      color: 'text-purple-600 dark:text-purple-400',
-      bgColor: 'bg-purple-50 dark:bg-purple-900/20',
-    },
-    {
-      label: 'Open Reports',
-      value: stats?.openReports ?? 0,
-      change: (stats?.openReports ?? 0) > 0 ? 'Needs attention' : 'All clear',
-      icon: AlertTriangle,
-      color: (stats?.openReports ?? 0) > 0
-        ? 'text-red-600 dark:text-red-400'
-        : 'text-gray-600 dark:text-gray-400',
-      bgColor: (stats?.openReports ?? 0) > 0
-        ? 'bg-red-50 dark:bg-red-900/20'
-        : 'bg-gray-50 dark:bg-gray-800/50',
-    },
-  ];
+  const dauData = useMemo<DauDataPoint[]>(() => {
+    if (stats?.dauSeries && stats.dauSeries.length > 0) {
+      return stats.dauSeries;
+    }
+    return [{ date: new Date().toISOString().split('T')[0], count: stats?.dau ?? 0 }];
+  }, [stats]);
+
+  const funnelData = useMemo<MatchFunnelData>(
+    () =>
+      stats?.matchFunnel ?? {
+        requests: 0,
+        accepted: stats?.activeMatches ?? 0,
+        completed: stats?.completedExchanges ?? 0,
+      },
+    [stats]
+  );
+
+  const metricCards = useMemo(
+    () => [
+      {
+        label: 'Total Users',
+        value: stats?.totalUsers ?? 0,
+        change: `+${stats?.newUsersThisWeek ?? 0} this week`,
+        icon: Users,
+        accentClass: 'text-indigo-600 dark:text-indigo-400',
+        iconBgClass: 'bg-indigo-50 dark:bg-indigo-950/60',
+        href: '/dashboard/users',
+      },
+      {
+        label: 'Active Matches',
+        value: stats?.activeMatches ?? 0,
+        change: `+${stats?.newMatchesToday ?? 0} today`,
+        icon: Handshake,
+        accentClass: 'text-emerald-600 dark:text-emerald-400',
+        iconBgClass: 'bg-emerald-50 dark:bg-emerald-950/60',
+        href: '/dashboard/matches',
+      },
+      {
+        label: 'Completed Exchanges',
+        value: stats?.completedExchanges ?? 0,
+        change: `+${stats?.completedToday ?? 0} today`,
+        icon: CheckCircle,
+        accentClass: 'text-violet-600 dark:text-violet-400',
+        iconBgClass: 'bg-violet-50 dark:bg-violet-950/60',
+        href: '/dashboard/matches',
+      },
+      {
+        label: 'Open Reports',
+        value: stats?.openReports ?? 0,
+        change: (stats?.openReports ?? 0) > 0 ? 'Needs review' : 'All clear',
+        icon: AlertTriangle,
+        accentClass:
+          (stats?.openReports ?? 0) > 0
+            ? 'text-red-600 dark:text-red-400'
+            : 'text-zinc-500 dark:text-zinc-400',
+        iconBgClass:
+          (stats?.openReports ?? 0) > 0
+            ? 'bg-red-50 dark:bg-red-950/60'
+            : 'bg-zinc-100 dark:bg-zinc-800',
+        href: '/dashboard/reports',
+        highlightWarning: (stats?.openReports ?? 0) > 0,
+      },
+    ],
+    [stats]
+  );
+
+  const handleRefreshAll = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin'] });
+  };
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-        Overview
-      </h1>
+      {/* Header Row */}
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100 tracking-tight">
+            Platform Overview
+          </h1>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+            Live growth, swap conversion, and trust telemetry
+          </p>
+        </div>
 
-      {/* Metric Cards */}
+        <button
+          onClick={handleRefreshAll}
+          disabled={statsFetching}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-60"
+        >
+          <RefreshCw className={cn('w-3.5 h-3.5', statsFetching && 'animate-spin')} />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {/* KPI Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {statsLoading
-          ? Array.from({ length: 4 }).map((_, i) => <MetricCardSkeleton key={i} />)
-          : metricCards.map((card) => {
-              const Icon = card.icon;
-              return (
-                <div
-                  key={card.label}
-                  className="glass-panel rounded-xl p-6 group cursor-default"
-                >
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-sm font-semibold text-slate-500 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-300 transition-colors">
-                      {card.label}
-                    </span>
-                    <div className={cn('p-2.5 rounded-xl transition-transform duration-300 group-hover:scale-110 shadow-sm', card.bgColor)}>
-                      <Icon className={cn('w-5 h-5', card.color)} />
-                    </div>
-                  </div>
-                  <p className="text-3xl font-black text-slate-900 dark:text-white tracking-tight mt-2">
-                    {card.value.toLocaleString()}
-                  </p>
-                  <p className={cn(
-                    'text-xs mt-1',
-                    card.label === 'Open Reports' && (stats?.openReports ?? 0) > 0
-                      ? 'text-red-600 dark:text-red-400 font-medium'
-                      : 'text-gray-500 dark:text-gray-400'
-                  )}>
-                    {card.change}
-                  </p>
-                </div>
-              );
-            })}
+          ? Array.from({ length: 4 }).map((_, i) => <div key={i}>{MetricCardSkeleton}</div>)
+          : metricCards.map((card) => <MetricCard key={card.label} {...card} />)}
       </div>
 
       {/* Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {dauLoading ? (
-          <ChartSkeleton />
-        ) : (
-          <DauChart data={dauData ?? []} />
-        )}
-        {funnelLoading ? (
-          <ChartSkeleton />
-        ) : (
-          <MatchFunnelChart data={funnelData ?? { requests: 0, accepted: 0, completed: 0 }} />
-        )}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {statsLoading ? <ChartSkeleton /> : <DauChart data={dauData} />}
+        {statsLoading ? <ChartSkeleton /> : <MatchFunnelChart data={funnelData} />}
       </div>
 
       {/* Tables Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Recent Signups */}
         {signupsLoading ? (
-          <TableSkeleton />
+          TableSkeleton
         ) : (
-          <div className="glass-panel rounded-xl p-6 flex flex-col h-full">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white mb-5 flex items-center gap-2">
-              <Users className="w-5 h-5 text-primary-500" /> Recent Signups
-            </h3>
-            <div className="space-y-1">
+          <div className="glass-panel rounded-xl p-5 flex flex-col h-full">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                <Users className="w-4 h-4 text-indigo-500" /> Recent Signups
+              </h3>
+              <Link
+                href="/dashboard/users"
+                className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                View all
+              </Link>
+            </div>
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {(recentSignups ?? []).map((user) => (
-                <div
+                <Link
                   key={user.id}
-                  className="flex items-center justify-between p-3 rounded-lg hover:bg-slate-100/50 dark:hover:bg-slate-800/50 transition-colors group"
+                  href={`/dashboard/users/${user.id}`}
+                  className="flex items-center justify-between py-2.5 px-2 -mx-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors cv-auto"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-400 to-purple-500 flex items-center justify-center text-white font-bold text-xs shadow-sm">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-zinc-900 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-white font-semibold text-xs shrink-0">
                       {user.anonymous_username.substring(0, 2).toUpperCase()}
                     </div>
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium text-zinc-900 dark:text-zinc-100 truncate">
                         {user.anonymous_username}
                       </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {new Date(user.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {new Date(user.created_at).toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })}
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300 bg-white/50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1 rounded-full shadow-sm">
-                    Score: {user.trust_score}
+                  <span className="text-xs font-mono tabular-nums font-medium text-zinc-700 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 rounded-md">
+                    {user.trust_score}
                   </span>
-                </div>
+                </Link>
               ))}
               {(recentSignups ?? []).length === 0 && (
-                <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-4">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center py-6">
                   No recent signups
                 </p>
               )}
@@ -310,38 +378,46 @@ export default function DashboardOverviewPage() {
 
         {/* Trending Skills */}
         {skillsLoading ? (
-          <TableSkeleton />
+          TableSkeleton
         ) : (
-          <div className="glass-panel rounded-xl p-6 flex flex-col h-full">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white mb-5 flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-purple-500" /> Trending Skills
-            </h3>
-            <div className="space-y-1">
+          <div className="glass-panel rounded-xl p-5 flex flex-col h-full">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-emerald-500" /> Trending Skills
+              </h3>
+              <Link
+                href="/dashboard/skills"
+                className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                Manage catalog
+              </Link>
+            </div>
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {(trendingSkills ?? []).map((skill, index) => (
                 <div
                   key={skill.id}
-                  className="flex items-center justify-between p-3 rounded-lg hover:bg-slate-100/50 dark:hover:bg-slate-800/50 transition-colors group"
+                  className="flex items-center justify-between py-2.5 px-2 -mx-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors cv-auto"
                 >
-                  <div className="flex items-center gap-4">
-                    <span className="flex items-center justify-center w-6 h-6 rounded-md bg-slate-200/50 dark:bg-slate-800 text-xs font-black text-slate-500 dark:text-slate-400 group-hover:bg-primary-100 dark:group-hover:bg-primary-900/30 group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="flex items-center justify-center w-6 h-6 rounded-md bg-zinc-100 dark:bg-zinc-800 text-[11px] font-mono font-semibold text-zinc-500 dark:text-zinc-400 shrink-0 tabular-nums">
                       {index + 1}
                     </span>
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium text-zinc-900 dark:text-zinc-100 truncate">
                         {skill.name}
                       </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                         {skill.category}
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs font-bold text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/20 px-2.5 py-1 rounded-full">
+                  <span className="text-xs font-mono tabular-nums font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded-md">
                     {skill.user_count} users
                   </span>
                 </div>
               ))}
               {(trendingSkills ?? []).length === 0 && (
-                <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-4">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center py-6">
                   No trending skills
                 </p>
               )}

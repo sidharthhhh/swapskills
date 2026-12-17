@@ -1,12 +1,26 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
 import { BookOpen, Plus, X } from 'lucide-react';
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
 import api from '@/lib/api';
-import SkillGapChart, { SkillGapData } from '@/components/charts/SkillGapChart';
+import type { SkillGapData } from '@/components/charts/SkillGapChart';
+
+function ChartInlineSkeleton() {
+  return <div className="h-[300px] animate-pulse bg-zinc-100 dark:bg-zinc-800/60 rounded-lg" />;
+}
+
+const SkillGapChart = dynamic(() => import('@/components/charts/SkillGapChart'), {
+  ssr: false,
+  loading: () => <ChartInlineSkeleton />,
+});
+
+const CategoryPieChart = dynamic(() => import('@/components/charts/CategoryPieChart'), {
+  ssr: false,
+  loading: () => <ChartInlineSkeleton />,
+});
 
 interface SkillAnalytics {
   skill_gap: SkillGapData[];
@@ -21,8 +35,6 @@ interface SkillAnalytics {
     active_matches: number;
   }[];
 }
-
-const PIE_COLORS = ['#6366F1', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#06B6D4', '#EC4899', '#14B8A6'];
 
 const SKILL_CATEGORIES = [
   'programming', 'devops', 'cloud', 'ai_ml', 'design',
@@ -246,8 +258,8 @@ export default function SkillsPage() {
         {isLoading ? (
           <SkeletonCard />
         ) : (
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
-            <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">
+          <div className="glass-panel rounded-xl p-6">
+            <h2 className="text-sm font-semibold text-zinc-700 dark:text-zinc-300 mb-4">
               Skill Gap (Demand vs Supply)
             </h2>
             <SkillGapChart data={data?.skill_gap ?? []} />
@@ -258,43 +270,11 @@ export default function SkillsPage() {
         {isLoading ? (
           <SkeletonCard />
         ) : (
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
-            <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">
+          <div className="glass-panel rounded-xl p-6">
+            <h2 className="text-sm font-semibold text-zinc-700 dark:text-zinc-300 mb-4">
               Category Distribution
             </h2>
-            {(data?.category_distribution ?? []).length === 0 ? (
-              <div className="h-[300px] flex items-center justify-center text-gray-500 dark:text-gray-400">
-                No category data available.
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height={300}>
-                <PieChart>
-                  <Pie
-                    data={data?.category_distribution ?? []}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={60}
-                    outerRadius={100}
-                    paddingAngle={2}
-                    dataKey="value"
-                    nameKey="name"
-                  >
-                    {(data?.category_distribution ?? []).map((_, index) => (
-                      <Cell key={`cell-${index}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#1F2937',
-                      border: '1px solid #374151',
-                      borderRadius: '8px',
-                      color: '#F9FAFB',
-                    }}
-                  />
-                  <Legend />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
+            <CategoryPieChart data={data?.category_distribution ?? []} />
           </div>
         )}
       </div>
