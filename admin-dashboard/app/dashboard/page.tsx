@@ -154,6 +154,8 @@ export default function DashboardOverviewPage() {
     data: stats,
     isLoading: statsLoading,
     isFetching: statsFetching,
+    isError: statsError,
+    error: statsErrorObj,
   } = useQuery<OverviewStats>({
     queryKey: ['admin', 'overview'],
     queryFn: async () => {
@@ -306,6 +308,23 @@ export default function DashboardOverviewPage() {
           <span>Refresh</span>
         </button>
       </div>
+
+      {statsError && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200/80 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300">
+          <span>
+            Unable to load platform stats:{' '}
+            {(statsErrorObj as any)?.response?.data?.error?.message ||
+              (statsErrorObj as Error)?.message ||
+              'Backend API unreachable'}
+          </span>
+          <button
+            onClick={handleRefreshAll}
+            className="px-2.5 py-1 rounded-md bg-red-100 dark:bg-red-900/50 font-medium hover:bg-red-200 dark:hover:bg-red-900 transition-colors shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* KPI Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

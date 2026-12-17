@@ -37,8 +37,18 @@ interface SkillAnalytics {
 }
 
 const SKILL_CATEGORIES = [
-  'programming', 'devops', 'cloud', 'ai_ml', 'design',
-  'business', 'languages', 'finance', 'productivity', 'career',
+  'Programming',
+  'Frontend',
+  'Mobile',
+  'Design',
+  'DevOps',
+  'Cloud',
+  'AI/ML',
+  'Business',
+  'Languages',
+  'Marketing',
+  'Music',
+  'Finance',
 ] as const;
 
 function SkeletonCard() {
@@ -148,7 +158,7 @@ export default function SkillsPage() {
           teachers: supply,
           learners: demand,
           gap_percent,
-          active_matches: 0,
+          active_matches: Number(s.active_matches) || 0,
         };
       });
 
@@ -289,7 +299,7 @@ export default function SkillsPage() {
             <div className="p-6">
               {Array.from({ length: 5 }).map((_, i) => (
                 <div key={i} className="animate-pulse flex gap-4 mb-3">
-                  {Array.from({ length: 6 }).map((_, j) => (
+                  {Array.from({ length: 7 }).map((_, j) => (
                     <div key={j} className="h-4 bg-gray-200 dark:bg-gray-700 rounded flex-1" />
                   ))}
                 </div>
@@ -303,6 +313,7 @@ export default function SkillsPage() {
                   <th className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Category</th>
                   <th className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Teachers</th>
                   <th className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Learners</th>
+                  <th className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Active Matches</th>
                   <th className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Gap %</th>
                   <th className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Actions</th>
                 </tr>
@@ -310,7 +321,7 @@ export default function SkillsPage() {
               <tbody>
                 {(data?.skill_table ?? []).length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                    <td colSpan={7} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
                       No skill data available.
                     </td>
                   </tr>
@@ -328,6 +339,7 @@ export default function SkillsPage() {
                       </td>
                       <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{skill.teachers}</td>
                       <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{skill.learners}</td>
+                      <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{skill.active_matches}</td>
                       <td className="px-4 py-3">
                         <span className={`font-medium ${skill.gap_percent > 50 ? 'text-red-500' : skill.gap_percent > 20 ? 'text-yellow-500' : 'text-green-500'}`}>
                           {skill.gap_percent}%

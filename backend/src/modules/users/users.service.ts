@@ -1,5 +1,5 @@
 import * as usersModel from './users.model';
-// import { redisClient } from '../../config/redis';
+import prisma from '../../config/prisma';
 import { logger } from '../../config/logger';
 import { AppError } from '../../utils/AppError';
 import { sanitize } from '../../utils/sanitize';
@@ -202,7 +202,13 @@ export async function createReport(
   await usersModel.createReport(reporterId, targetType, targetId, reason, sanitizedDetail);
   logger.info('Report filed', { reporterId, targetType, targetId, reason });
 
-  // Note: trust score penalty via reputation module will be triggered later
+  // Auto-flag active community posts when reported so they enter the moderation queue immediately
+  if (targetType === 'post') {
+    await prisma.post.updateMany({
+      where: { id: targetId, status: 'active' },
+      data: { status: 'flagged' },
+    }).catch(() => {});
+  }
 }
 
 // ─── Search ──────────────────────────────────────────────────────────────────

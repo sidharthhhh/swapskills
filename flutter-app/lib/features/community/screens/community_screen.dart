@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../services/api_service.dart';
 import '../providers/community_provider.dart';
 import '../providers/trending_provider.dart';
 
@@ -442,6 +443,26 @@ class _PostCard extends ConsumerWidget {
                     ],
                   ),
                 ),
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert, size: 18, color: Colors.grey),
+                  onSelected: (val) {
+                    if (val == 'report') {
+                      _showReportPostDialog(context, ref);
+                    }
+                  },
+                  itemBuilder: (ctx) => const [
+                    PopupMenuItem(
+                      value: 'report',
+                      child: Row(
+                        children: [
+                          Icon(Icons.flag_outlined, size: 18, color: Colors.orange),
+                          SizedBox(width: 8),
+                          Text('Report Post'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -536,6 +557,99 @@ class _PostCard extends ConsumerWidget {
       return dateStr;
     }
   }
+
+  Future<void> _showReportPostDialog(BuildContext context, WidgetRef ref) async {
+    final targetId = int.tryParse(post.id);
+    if (targetId == null) return;
+
+    String selectedReason = 'inappropriate';
+    final detailController = TextEditingController();
+
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Report Post'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: selectedReason,
+                decoration: const InputDecoration(
+                  labelText: 'Reason',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'inappropriate', child: Text('Inappropriate content')),
+                  DropdownMenuItem(value: 'spam', child: Text('Spam')),
+                  DropdownMenuItem(value: 'harassment', child: Text('Harassment')),
+                  DropdownMenuItem(value: 'other', child: Text('Other')),
+                ],
+                onChanged: (val) {
+                  if (val != null) setState(() => selectedReason = val);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: detailController,
+                decoration: const InputDecoration(
+                  labelText: 'Details (optional)',
+                  border: OutlineInputBorder(),
+                ),
+                maxLines: 3,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Submit Report'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final detail = detailController.text.trim();
+    detailController.dispose();
+
+    if (submitted != true || !context.mounted) return;
+
+    try {
+      final api = ref.read(apiServiceProvider);
+      await api.dio.post(
+        '/api/v1/users/me/report',
+        data: {
+          'targetType': 'post',
+          'targetId': targetId,
+          'reason': selectedReason,
+          if (detail.isNotEmpty) 'detail': detail,
+        },
+      );
+      await ref.read(communityPostsProvider(communityId).notifier).refresh();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Post reported and queued for moderation review.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to submit report. Please try again.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
 }
 
 /// Bottom sheet for creating a new post.
@@ -619,17 +733,25 @@ class _CreatePostSheetState extends ConsumerState<_CreatePostSheet> {
 
     setState(() => _isSubmitting = true);
 
-    final success = await ref
+    final result = await ref
         .read(communityPostsProvider(widget.communityId).notifier)
-        .createPost(widget.communityId, content);
+        .createPostWithStatus(widget.communityId, content);
 
     setState(() => _isSubmitting = false);
 
     if (mounted) {
-      if (success) {
+      if (result.success) {
         Navigator.of(context).pop();
+        final isFlagged = result.status == 'flagged';
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Post created')),
+          SnackBar(
+            content: Text(
+              isFlagged
+                  ? 'Your post was flagged by auto-moderation for review.'
+                  : 'Post created',
+            ),
+            backgroundColor: isFlagged ? Colors.orange : null,
+          ),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(

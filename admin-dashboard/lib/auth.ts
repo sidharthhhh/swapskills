@@ -106,5 +106,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   },
   session: {
     strategy: 'jwt',
+    maxAge: 8 * 60 * 60, // Match backend admin JWT 8h expiration
   },
 });

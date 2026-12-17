@@ -35,6 +35,41 @@ class UserPreviewScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profile'),
+        actions: [
+          if (profileAsync.valueOrNull != null)
+            PopupMenuButton<String>(
+              onSelected: (value) {
+                final profile = profileAsync.valueOrNull!;
+                if (value == 'report') {
+                  _showReportUserDialog(context, ref, profile);
+                } else if (value == 'block') {
+                  _confirmBlockUser(context, ref, profile);
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'report',
+                  child: Row(
+                    children: [
+                      Icon(Icons.flag_outlined, size: 18, color: Colors.orange),
+                      SizedBox(width: 8),
+                      Text('Report User'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'block',
+                  child: Row(
+                    children: [
+                      Icon(Icons.block, size: 18, color: Colors.red),
+                      SizedBox(width: 8),
+                      Text('Block User'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+        ],
       ),
       body: profileAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -228,6 +263,158 @@ class UserPreviewScreen extends ConsumerWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Failed to send request. Try again.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showReportUserDialog(
+    BuildContext context,
+    WidgetRef ref,
+    UserProfile profile,
+  ) async {
+    final targetId = int.tryParse(profile.id ?? '');
+    if (targetId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to identify user for report')),
+      );
+      return;
+    }
+
+    String selectedReason = 'spam';
+    final detailController = TextEditingController();
+
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text('Report ${profile.username}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: selectedReason,
+                decoration: const InputDecoration(
+                  labelText: 'Reason',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'spam', child: Text('Spam')),
+                  DropdownMenuItem(value: 'harassment', child: Text('Harassment')),
+                  DropdownMenuItem(value: 'ghosting', child: Text('Ghosting / No-show')),
+                  DropdownMenuItem(value: 'inappropriate', child: Text('Inappropriate content')),
+                  DropdownMenuItem(value: 'other', child: Text('Other')),
+                ],
+                onChanged: (val) {
+                  if (val != null) setState(() => selectedReason = val);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: detailController,
+                decoration: const InputDecoration(
+                  labelText: 'Details (optional)',
+                  border: OutlineInputBorder(),
+                ),
+                maxLines: 3,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Submit Report'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final detail = detailController.text.trim();
+    detailController.dispose();
+
+    if (submitted != true || !context.mounted) return;
+
+    try {
+      final api = ref.read(apiServiceProvider);
+      await api.dio.post(
+        '/api/v1/users/me/report',
+        data: {
+          'targetType': 'user',
+          'targetId': targetId,
+          'reason': selectedReason,
+          if (detail.isNotEmpty) 'detail': detail,
+        },
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Report submitted. Thank you for helping keep SwapSkills safe.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to submit report. Please try again.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmBlockUser(
+    BuildContext context,
+    WidgetRef ref,
+    UserProfile profile,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Block ${profile.username}?'),
+        content: const Text(
+          'You will no longer match with or receive messages from this user.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Block'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true || !context.mounted) return;
+
+    try {
+      final api = ref.read(apiServiceProvider);
+      await api.dio.post('/api/v1/users/me/block/$uid');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${profile.username} has been blocked.')),
+        );
+        Navigator.of(context).pop();
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to block user. Please try again.'),
             backgroundColor: Colors.red,
           ),
         );

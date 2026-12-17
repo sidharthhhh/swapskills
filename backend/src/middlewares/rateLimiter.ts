@@ -15,9 +15,10 @@ function createRedisStore(prefix: string): RedisStore | undefined {
   });
 }
 
+const isProd = process.env.NODE_ENV === 'production';
 const windowMs = parseInt(process.env.RATE_LIMIT_WINDOW_MS || '', 10) || 15 * 60 * 1000;
-const globalMax = parseInt(process.env.RATE_LIMIT_MAX || '', 10) || 100;
-const authMax = parseInt(process.env.AUTH_RATE_LIMIT_MAX || '', 10) || 10;
+const globalMax = parseInt(process.env.RATE_LIMIT_MAX || '', 10) || (isProd ? 100 : 1000);
+const authMax = parseInt(process.env.AUTH_RATE_LIMIT_MAX || '', 10) || (isProd ? 10 : 100);
 
 /**
  * Global rate limiter: 100 requests per 15 minutes per IP (configurable via env).

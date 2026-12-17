@@ -29,6 +29,7 @@ router.put('/reports/:id', adminController.resolveReport);
 
 // ─── Post Management ──────────────────────────────────────────────────────────
 router.get('/posts', adminController.getPosts);
+router.put('/posts/:id/status', adminController.updatePostStatus);
 router.delete('/posts/:id', adminController.removePost);
 
 // ─── Skills Management ────────────────────────────────────────────────────────
@@ -37,8 +38,9 @@ router.delete('/skills/:id', adminController.deleteSkill);
 router.get('/skills/analytics', adminController.getSkillsAnalytics);
 router.get('/skills/trending', adminController.getTrendingSkills);
 
-// ─── Reputation Outliers ──────────────────────────────────────────────────────
+// ─── Reputation Outliers & Adjustments ────────────────────────────────────────
 router.get('/reputation/outliers', adminController.getReputationOutliers);
+router.post('/reputation/adjust', adminController.adjustReputation);
 
 // ─── Audit Log ────────────────────────────────────────────────────────────────
 router.get('/audit-log', adminController.getAuditLog);

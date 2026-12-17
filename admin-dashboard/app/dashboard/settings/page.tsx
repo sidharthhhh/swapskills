@@ -295,10 +295,16 @@ function PlatformConfigTab({ token }: { token?: string }) {
       );
     },
     onSuccess: () => {
+      setSaveError('');
       setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
+      setTimeout(() => setSaved(false), 2500);
+    },
+    onError: (err: any) => {
+      setSaved(false);
+      setSaveError(err?.response?.data?.error?.message || err?.message || 'Failed to save configuration');
     },
   });
+  const [saveError, setSaveError] = useState('');
 
   const handleSave = () => {
     saveMutation.mutate();
@@ -313,12 +319,19 @@ function PlatformConfigTab({ token }: { token?: string }) {
         </div>
         <button
           onClick={handleSave}
-          className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700"
+          disabled={saveMutation.isPending}
+          className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700 disabled:opacity-50"
         >
           <Save className="w-4 h-4" />
-          {saved ? 'Saved!' : 'Save Changes'}
+          {saveMutation.isPending ? 'Saving...' : saved ? 'Saved!' : 'Save Changes'}
         </button>
       </div>
+
+      {saveError && (
+        <div className="mb-4 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+          {saveError}
+        </div>
+      )}
 
       <div className="space-y-6">
         {/* General Settings */}
@@ -439,13 +452,23 @@ function KeywordFilterTab({ token }: { token?: string }) {
     }
   }, [serverSettings]);
 
-  const persistFilter = (nextKeywords: string[], nextEnabled: boolean) => {
+  const [filterError, setFilterError] = useState('');
+  const [filterSaved, setFilterSaved] = useState(false);
+
+  const persistFilter = async (nextKeywords: string[], nextEnabled: boolean) => {
     if (!token) return;
-    api.put(
-      '/api/v1/admin/settings',
-      { keywords: nextKeywords, keywordFilterEnabled: nextEnabled },
-      { headers: { Authorization: `Bearer ${token}` } }
-    ).catch(() => {});
+    setFilterError('');
+    try {
+      await api.put(
+        '/api/v1/admin/settings',
+        { keywords: nextKeywords, keywordFilterEnabled: nextEnabled },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setFilterSaved(true);
+      setTimeout(() => setFilterSaved(false), 2000);
+    } catch (err: any) {
+      setFilterError(err?.response?.data?.error?.message || err?.message || 'Failed to save keyword filter');
+    }
   };
 
   const addKeyword = () => {
@@ -499,6 +522,16 @@ function KeywordFilterTab({ token }: { token?: string }) {
       </div>
 
       {/* Add keyword */}
+      {filterError && (
+        <div className="mb-3 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+          {filterError}
+        </div>
+      )}
+      {filterSaved && (
+        <div className="mb-3 px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-700 dark:text-emerald-300">
+          Keyword filter updated. Matching community posts will be flagged automatically.
+        </div>
+      )}
       <div className="flex gap-2 mb-4">
         <input
           type="text"

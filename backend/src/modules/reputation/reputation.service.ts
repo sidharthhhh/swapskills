@@ -147,6 +147,35 @@ export async function applyReputationEvent(
   return result;
 }
 
+/**
+ * Apply an arbitrary admin trust score adjustment (positive or negative).
+ */
+export async function applyCustomDelta(
+  userId: number,
+  delta: number,
+  note: string
+): Promise<{ userId: number; delta: number; newScore: number }> {
+  const newScore = await reputationModel.applyDelta(userId, delta);
+  await reputationModel.recordEvent(userId, 'admin_adjustment', delta, note);
+
+  try {
+    const sign = delta >= 0 ? `+${delta}` : `${delta}`;
+    await createNotification(userId, 'reputation_update', {
+      eventType: 'admin_adjustment',
+      delta,
+      newScore,
+      message: `Admin adjusted your trust score by ${sign} (${note})`,
+    });
+  } catch (err) {
+    logger.warn('Failed to create custom reputation notification', {
+      userId,
+      error: err instanceof Error ? err.message : 'Unknown error',
+    });
+  }
+
+  return { userId, delta, newScore };
+}
+
 // ─── Query Functions ─────────────────────────────────────────────────────────
 
 /**

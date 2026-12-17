@@ -693,8 +693,10 @@ async function main() {
       assert.equal(rep.status, 201, rep.text);
     });
 
-    // ── 12. Admin API ────────────────────────────────────────────────────────
-    await runTest('Admin login and all admin dashboard endpoints respond cleanly', async () => {
+    // ── 12. Admin API & Moderation Flows ────────────────────────────────────
+    await runTest('Admin login, moderation, reports, skills, reputation, settings, and audit-log work', async () => {
+      let originalSettings: { platform_config?: any; keyword_filter?: { keywords?: string[]; enabled?: boolean } } | null = null;
+      try {
       const login = await apiJson('POST', '/api/v1/admin/auth/login', {
         body: { username: 'admin', password: 'admin123' },
       });
@@ -711,14 +713,99 @@ async function main() {
       assert.equal((await apiJson('GET', `/api/v1/admin/users/${userA.id}`, { token: adminToken })).status, 200);
       assert.equal((await apiJson('GET', '/api/v1/admin/matches', { token: adminToken })).status, 200);
       assert.equal((await apiJson('GET', `/api/v1/admin/matches/${matchId}`, { token: adminToken })).status, 200);
-      assert.equal((await apiJson('GET', '/api/v1/admin/reports', { token: adminToken })).status, 200);
-      assert.equal((await apiJson('GET', '/api/v1/admin/posts', { token: adminToken })).status, 200);
-      assert.equal((await apiJson('GET', '/api/v1/admin/skills/analytics', { token: adminToken })).status, 200);
+
+      // Reports include hydrated reporter_username & reported_username and resolve cleanly
+      const reportsRes = await apiJson('GET', '/api/v1/admin/reports', { token: adminToken });
+      assert.equal(reportsRes.status, 200, reportsRes.text);
+      const userBReport = (reportsRes.json.data.reports || []).find(
+        (r: any) => r.target_type === 'user' && r.target_id === userB.id
+      );
+      assert.ok(userBReport, 'Expected report targeting userB');
+      assert.equal(userBReport.reporter_username, userA.username);
+      assert.equal(userBReport.reported_username, userB.username);
+      const resolvedReport = await apiJson('PUT', `/api/v1/admin/reports/${userBReport.id}`, {
+        token: adminToken,
+        body: { resolution: 'dismiss' },
+      });
+      assert.equal(resolvedReport.status, 200, resolvedReport.text);
+
+      // Skills analytics & trending
+      const skillsAnalytics = await apiJson('GET', '/api/v1/admin/skills/analytics', { token: adminToken });
+      assert.equal(skillsAnalytics.status, 200, skillsAnalytics.text);
+      assert.ok(Array.isArray(skillsAnalytics.json.data));
+      if (skillsAnalytics.json.data.length > 0) {
+        assert.ok(typeof skillsAnalytics.json.data[0].active_matches === 'number');
+      }
       assert.equal((await apiJson('GET', '/api/v1/admin/skills/trending', { token: adminToken })).status, 200);
+
+      // Settings save + blocked keyword auto-moderation + approval
+      const currentSettings = await apiJson('GET', '/api/v1/admin/settings', { token: adminToken });
+      assert.equal(currentSettings.status, 200, currentSettings.text);
+      originalSettings = currentSettings.json.data;
+
+      const updatedSettings = await apiJson('PUT', '/api/v1/admin/settings', {
+        token: adminToken,
+        body: {
+          config: { ...(originalSettings?.platform_config ?? {}), sessionRemindersEnabled: true },
+          keywords: ['e2ebadkeyword'],
+          keywordFilterEnabled: true,
+        },
+      });
+      assert.equal(updatedSettings.status, 200, updatedSettings.text);
+
+      const verifySettings = await apiJson('GET', '/api/v1/admin/settings', { token: adminToken });
+      assert.equal(verifySettings.status, 200, verifySettings.text);
+      assert.ok((verifySettings.json.data.keyword_filter?.keywords || []).includes('e2ebadkeyword'));
+
+      const flaggedPost = await apiJson('POST', `/api/v1/community/${communityId}/posts`, {
+        token: userA.accessToken,
+        body: { content: 'Post with e2ebadkeyword inside' },
+      });
+      assert.equal(flaggedPost.status, 201, flaggedPost.text);
+      assert.equal(flaggedPost.json.data.status, 'flagged');
+      const flaggedPostId = flaggedPost.json.data.id;
+
+      const modList = await apiJson('GET', '/api/v1/admin/posts?status=flagged', { token: adminToken });
+      assert.equal(modList.status, 200, modList.text);
+      assert.ok((modList.json.data.posts || []).some((p: any) => p.id === flaggedPostId));
+
+      const approved = await apiJson('PUT', `/api/v1/admin/posts/${flaggedPostId}/status`, {
+        token: adminToken,
+        body: { status: 'active' },
+      });
+      assert.equal(approved.status, 200, approved.text);
+      assert.equal(approved.json.data.status, 'active');
+
+      await apiJson('DELETE', `/api/v1/community/posts/${flaggedPostId}`, { token: userA.accessToken });
+
+      // Reputation outliers & manual trust adjustment
       assert.equal((await apiJson('GET', '/api/v1/admin/reputation/outliers', { token: adminToken })).status, 200);
-      assert.equal((await apiJson('GET', '/api/v1/admin/audit-log', { token: adminToken })).status, 200);
+      const adj = await apiJson('POST', '/api/v1/admin/reputation/adjust', {
+        token: adminToken,
+        body: { userId: userB.id, delta: -5, reason: 'E2E score adjustment' },
+      });
+      assert.equal(adj.status, 200, adj.text);
+      assert.equal(typeof adj.json.data.newScore, 'number');
+
+      // Audit log admin filter & metadata
+      const audit = await apiJson('GET', '/api/v1/admin/audit-log?admin=admin', { token: adminToken });
+      assert.equal(audit.status, 200, audit.text);
+      assert.ok((audit.json.data.entries || []).length > 0);
+      assert.ok(audit.json.data.entries.every((entry: any) => entry.admin_username === 'admin'));
+
       assert.equal((await apiJson('GET', '/api/v1/admin/admins', { token: adminToken })).status, 200);
-      assert.equal((await apiJson('GET', '/api/v1/admin/settings', { token: adminToken })).status, 200);
+      } finally {
+        if (adminToken && originalSettings) {
+          await apiJson('PUT', '/api/v1/admin/settings', {
+            token: adminToken,
+            body: {
+              config: originalSettings.platform_config ?? {},
+              keywords: originalSettings.keyword_filter?.keywords ?? [],
+              keywordFilterEnabled: originalSettings.keyword_filter?.enabled ?? true,
+            },
+          }).catch(() => {});
+        }
+      }
     });
   } finally {
     // Clean up test records & uploaded file

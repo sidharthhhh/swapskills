@@ -201,8 +201,11 @@ class CommunityPostsNotifier
     return [];
   }
 
-  /// Create a new post in the community.
-  Future<bool> createPost(String communityId, String content) async {
+  /// Create a new post in the community and return status metadata.
+  Future<({bool success, String? status})> createPostWithStatus(
+    String communityId,
+    String content,
+  ) async {
     final api = ref.read(apiServiceProvider);
     try {
       final response = await api.dio.post(
@@ -210,13 +213,21 @@ class CommunityPostsNotifier
         data: {'content': content},
       );
       if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = response.data is Map ? response.data['data'] : null;
+        final status = data is Map ? data['status'] as String? : null;
         state = await AsyncValue.guard(() => fetchPosts(communityId));
-        return true;
+        return (success: true, status: status);
       }
     } on DioException catch (_) {
-      return false;
+      return (success: false, status: null);
     }
-    return false;
+    return (success: false, status: null);
+  }
+
+  /// Create a new post in the community.
+  Future<bool> createPost(String communityId, String content) async {
+    final result = await createPostWithStatus(communityId, content);
+    return result.success;
   }
 
   /// Upvote a post.

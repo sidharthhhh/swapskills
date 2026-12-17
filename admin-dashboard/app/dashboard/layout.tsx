@@ -10,14 +10,14 @@ export default async function DashboardLayout({
 }) {
   const session = await auth();
 
-  if (!session?.user) {
+  if (!session?.user || !session.user.accessToken) {
     redirect('/login');
   }
 
   const { name, role } = session.user;
 
   return (
-    <SessionProvider>
+    <SessionProvider session={session}>
       <DashboardShell name={name} role={role}>
         {children}
       </DashboardShell>

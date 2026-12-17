@@ -334,7 +334,80 @@ export async function getReports(filters: ReportListFilters) {
     }),
   ]);
 
-  return { reports, total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
+  // Batch resolve reported target usernames / snippets
+  const userIds = new Set<number>();
+  const postIds = new Set<number>();
+  const commentIds = new Set<number>();
+  const messageIds = new Set<number>();
+
+  for (const r of reports as any[]) {
+    if (r.target_type === 'user') userIds.add(r.target_id);
+    else if (r.target_type === 'post') postIds.add(r.target_id);
+    else if (r.target_type === 'comment') commentIds.add(r.target_id);
+    else if (r.target_type === 'message') messageIds.add(r.target_id);
+  }
+
+  const [users, posts, comments, messages] = await Promise.all([
+    userIds.size > 0
+      ? prisma.user.findMany({ where: { id: { in: Array.from(userIds) } }, select: { id: true, username: true } })
+      : Promise.resolve([]),
+    postIds.size > 0
+      ? prisma.post.findMany({ where: { id: { in: Array.from(postIds) } }, select: { id: true, content: true, author_id: true, author: { select: { username: true } } } })
+      : Promise.resolve([]),
+    commentIds.size > 0
+      ? prisma.comment.findMany({ where: { id: { in: Array.from(commentIds) } }, select: { id: true, content: true, author_id: true, author: { select: { username: true } } } })
+      : Promise.resolve([]),
+    messageIds.size > 0
+      ? prisma.message.findMany({ where: { id: { in: Array.from(messageIds) } }, select: { id: true, content: true, sender_id: true, sender: { select: { username: true } } } })
+      : Promise.resolve([]),
+  ]);
+
+  const userMap = new Map((users as any[]).map((u) => [u.id, u.username]));
+  const postMap = new Map((posts as any[]).map((p) => [p.id, p]));
+  const commentMap = new Map((comments as any[]).map((c) => [c.id, c]));
+  const messageMap = new Map((messages as any[]).map((m) => [m.id, m]));
+
+  const enriched = (reports as any[]).map((r) => {
+    let reported_username = `${r.target_type} #${r.target_id}`;
+    let target_preview: string | null = null;
+    let target_author_id: number | null = null;
+
+    if (r.target_type === 'user') {
+      reported_username = userMap.get(r.target_id) || `User #${r.target_id}`;
+      target_author_id = r.target_id;
+    } else if (r.target_type === 'post') {
+      const p = postMap.get(r.target_id);
+      if (p) {
+        reported_username = p.author?.username || `User #${p.author_id}`;
+        target_preview = p.content;
+        target_author_id = p.author_id;
+      }
+    } else if (r.target_type === 'comment') {
+      const c = commentMap.get(r.target_id);
+      if (c) {
+        reported_username = c.author?.username || `User #${c.author_id}`;
+        target_preview = c.content;
+        target_author_id = c.author_id;
+      }
+    } else if (r.target_type === 'message') {
+      const m = messageMap.get(r.target_id);
+      if (m) {
+        reported_username = m.sender?.username || `User #${m.sender_id}`;
+        target_preview = m.content;
+        target_author_id = m.sender_id;
+      }
+    }
+
+    return {
+      ...r,
+      reporter_username: r.reporter?.username ?? 'Unknown',
+      reported_username,
+      target_preview,
+      target_author_id,
+    };
+  });
+
+  return { reports: enriched, total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
 }
 
 export async function getReportById(reportId: number) {
@@ -377,14 +450,30 @@ export async function getPosts(filters: PostListFilters) {
     prisma.post.count({ where }),
     prisma.post.findMany({
       where,
-      include: { author: { select: { username: true } } },
+      include: {
+        author: { select: { username: true } },
+        community: { select: { name: true } },
+      },
       orderBy: { created_at: 'desc' },
       skip,
       take: limit,
     }),
   ]);
 
-  return { posts, total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
+  const enriched = (posts as any[]).map((p) => ({
+    ...p,
+    author_username: p.author?.username ?? 'Unknown',
+    community_name: p.community?.name ?? 'Community',
+  }));
+
+  return { posts: enriched, total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
+}
+
+export async function updatePostStatus(postId: number, status: 'active' | 'flagged' | 'removed') {
+  return prisma.post.update({
+    where: { id: postId },
+    data: { status },
+  });
 }
 
 export async function removePost(postId: number) {
@@ -412,14 +501,28 @@ export async function getCommentById(commentId: number) {
 // ─── Skills Analytics ─────────────────────────────────────────────────────────
 
 export async function getSkillsAnalytics() {
-  const skills = await prisma.skill.findMany({
-    select: {
-      id: true,
-      name: true,
-      category: true,
-      _count: { select: { teachSkills: true, learnSkills: true } },
-    },
-  });
+  const [skills, activeMatches] = await Promise.all([
+    prisma.skill.findMany({
+      select: {
+        id: true,
+        name: true,
+        category: true,
+        _count: { select: { teachSkills: true, learnSkills: true } },
+      },
+    }),
+    prisma.match.findMany({
+      where: { status: 'active' },
+      select: { skill_a_teaches_b: true, skill_b_teaches_a: true },
+    }),
+  ]);
+
+  const matchCountMap = new Map<number, number>();
+  for (const m of activeMatches as any[]) {
+    matchCountMap.set(m.skill_a_teaches_b, (matchCountMap.get(m.skill_a_teaches_b) || 0) + 1);
+    if (m.skill_b_teaches_a !== m.skill_a_teaches_b) {
+      matchCountMap.set(m.skill_b_teaches_a, (matchCountMap.get(m.skill_b_teaches_a) || 0) + 1);
+    }
+  }
 
   return skills.map((skill: any) => ({
     id: skill.id,
@@ -427,6 +530,7 @@ export async function getSkillsAnalytics() {
     category: skill.category,
     supply: skill._count.teachSkills,
     demand: skill._count.learnSkills,
+    active_matches: matchCountMap.get(skill.id) || 0,
   })).sort((first: any, second: any) => second.demand - first.demand);
 }
 
@@ -442,26 +546,28 @@ export async function getTrendingSkills() {
 // ─── Reputation Outliers ──────────────────────────────────────────────────────
 
 export async function getReputationOutliers() {
-  const users = await prisma.user.findMany({
-    where: { trust_score: { lt: 50 } },
-    orderBy: { trust_score: 'asc' },
-  });
-
-  const userIds = users.map((u: any) => u.id);
-  const eventCounts = userIds.length > 0
-    ? await prisma.reputationEvent.groupBy({
-        by: ['user_id', 'event_type'],
-        where: {
-          user_id: { in: userIds },
-          event_type: { in: ['ghosting_penalty', 'no_show_penalty'] },
-        },
-        _count: true,
-      })
-    : [];
+  const [users, penaltyGroups] = await Promise.all([
+    prisma.user.findMany({
+      where: {
+        OR: [
+          { trust_score: { lt: 60 } },
+          { status: { in: ['cooldown', 'suspended', 'banned'] } },
+        ],
+      },
+      orderBy: { trust_score: 'asc' },
+    }),
+    prisma.reputationEvent.groupBy({
+      by: ['user_id', 'event_type'],
+      where: {
+        event_type: { in: ['ghosting_penalty', 'no_show_penalty'] },
+      },
+      _count: true,
+    }),
+  ]);
 
   const ghostMap = new Map<number, number>();
   const noShowMap = new Map<number, number>();
-  for (const row of eventCounts as any[]) {
+  for (const row of penaltyGroups as any[]) {
     if (row.event_type === 'ghosting_penalty') {
       ghostMap.set(row.user_id, row._count);
     } else if (row.event_type === 'no_show_penalty') {
@@ -481,6 +587,7 @@ export async function getReputationOutliers() {
 
 export interface AuditLogFilters {
   admin_id?: number;
+  admin?: string;
   action?: string;
   date_from?: string;
   date_to?: string;
@@ -491,6 +598,9 @@ export interface AuditLogFilters {
 export async function getAuditLog(filters: AuditLogFilters) {
   const where: any = {};
   if (filters.admin_id) where.admin_id = filters.admin_id;
+  if (filters.admin) {
+    where.admin = { username: { contains: filters.admin, mode: 'insensitive' } };
+  }
   if (filters.action) where.action = filters.action;
   if (filters.date_from || filters.date_to) {
     where.created_at = {};
@@ -513,7 +623,17 @@ export async function getAuditLog(filters: AuditLogFilters) {
     }),
   ]);
 
-  return { entries: entries.map((entry: any) => ({ ...entry, id: Number(entry.id) })), total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
+  return {
+    entries: entries.map((entry: any) => ({
+      ...entry,
+      id: Number(entry.id),
+      admin_username: entry.admin?.username ?? 'System',
+    })),
+    total,
+    page,
+    limit,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+  };
 }
 
 export async function recordAuditLog(
@@ -555,6 +675,17 @@ export async function createAdminUser(
   });
 }
 
+async function ensurePlatformConfigTable() {
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "PlatformConfig" (
+      "key" VARCHAR(100) NOT NULL,
+      "value" JSONB NOT NULL,
+      "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "PlatformConfig_pkey" PRIMARY KEY ("key")
+    )
+  `);
+}
+
 export async function getPlatformSettings() {
   try {
     const rows = await prisma.platformConfig.findMany();
@@ -565,6 +696,7 @@ export async function getPlatformSettings() {
     return result;
   } catch (err: any) {
     if (err?.code === 'P2021') {
+      await ensurePlatformConfigTable();
       return {};
     }
     throw err;
@@ -580,7 +712,13 @@ export async function upsertPlatformSetting(key: string, value: any) {
     });
   } catch (err: any) {
     if (err?.code === 'P2021') {
-      throw new Error('Platform settings table is not provisioned yet. Run prisma db push first.');
+      await ensurePlatformConfigTable();
+      await prisma.platformConfig.upsert({
+        where: { key },
+        update: { value },
+        create: { key, value },
+      });
+      return;
     }
     throw err;
   }

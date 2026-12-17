@@ -2,7 +2,7 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import * as adminModel from './admin.model';
 import { getAdminJwtSecret } from '../../middlewares/adminAuth';
-import { applyReputationEvent } from '../reputation/reputation.service';
+import { applyReputationEvent, applyCustomDelta } from '../reputation/reputation.service';
 import prisma from '../../config/prisma';
 import { AppError } from '../../utils/AppError';
 import { logger } from '../../config/logger';
@@ -187,6 +187,27 @@ export async function removePost(postId: number, adminId: number) {
   logger.info('Admin removed post', { adminId, postId });
 }
 
+export async function updatePostStatus(
+  postId: number,
+  status: 'active' | 'flagged' | 'removed',
+  adminId: number
+) {
+  try {
+    await adminModel.updatePostStatus(postId, status);
+  } catch (err: any) {
+    if (err.code === 'P2025') {
+      throw new AppError(404, 'Post not found');
+    }
+    throw err;
+  }
+
+  const action = status === 'active' ? 'post_approved' : status === 'removed' ? 'post_removed' : 'post_flagged';
+  await adminModel.recordAuditLog(adminId, action, 'post', postId, { status });
+
+  logger.info('Admin updated post status', { adminId, postId, status });
+  return { id: postId, status };
+}
+
 // ─── Skills Analytics ─────────────────────────────────────────────────────────
 
 export async function addSkill(name: string, category: string, adminId: number) {
@@ -247,6 +268,28 @@ export async function getTrendingSkills() {
 
 export async function getReputationOutliers() {
   return adminModel.getReputationOutliers();
+}
+
+export async function adjustReputation(
+  userId: number,
+  delta: number,
+  reason: string,
+  adminId: number
+) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+  if (!user) {
+    throw new AppError(404, 'User not found');
+  }
+
+  const result = await applyCustomDelta(userId, delta, reason);
+  await adminModel.recordAuditLog(adminId, 'reputation_adjusted', 'user', userId, {
+    delta,
+    newScore: result.newScore,
+    reason,
+  });
+
+  logger.info('Admin adjusted user reputation', { adminId, userId, delta, newScore: result.newScore });
+  return result;
 }
 
 // ─── Audit Log ────────────────────────────────────────────────────────────────

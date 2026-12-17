@@ -50,6 +50,7 @@ export const userListFilterSchema = paginationSchema.extend({
  */
 export const auditLogFilterSchema = paginationSchema.extend({
   admin_id: z.coerce.number().int().positive().optional(),
+  admin: z.string().max(64).optional(),
   action: z.string().max(100).optional(),
   date_from: z.string().optional(),
   date_to: z.string().optional(),
@@ -81,7 +82,25 @@ export const postListFilterSchema = paginationSchema.extend({
  */
 export const addSkillSchema = z.object({
   name: z.string().min(1).max(100).trim(),
-  category: z.enum(['programming', 'devops', 'cloud', 'ai_ml', 'design', 'business', 'languages', 'finance', 'productivity', 'career']),
+  category: z.string().min(1).max(60).trim(),
+});
+
+/**
+ * Update post status schema
+ */
+export const updatePostStatusSchema = z.object({
+  status: z.enum(['active', 'flagged', 'removed']),
+});
+
+/**
+ * Adjust user reputation schema
+ */
+export const adjustReputationSchema = z.object({
+  userId: z.coerce.number().int().positive(),
+  delta: z.coerce.number().int().min(-100).max(100).refine((val) => val !== 0, {
+    message: 'Delta must be non-zero',
+  }),
+  reason: z.string().min(1).max(500).trim(),
 });
 
 /**

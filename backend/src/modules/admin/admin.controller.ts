@@ -12,6 +12,8 @@ import {
   addSkillSchema,
   createAdminSchema,
   platformSettingsSchema,
+  updatePostStatusSchema,
+  adjustReputationSchema,
 } from './admin.schema';
 import { AppError } from '../../utils/AppError';
 
@@ -199,6 +201,26 @@ export async function getPosts(req: Request, res: Response, next: NextFunction) 
   }
 }
 
+export async function updatePostStatus(req: Request, res: Response, next: NextFunction) {
+  try {
+    const postId = parseInt(req.params.id as string, 10);
+    if (isNaN(postId)) {
+      throw new AppError(400, 'Invalid post ID');
+    }
+
+    const parsed = updatePostStatusSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, 'Invalid request data');
+    }
+
+    const adminUser = (req as any).adminUser;
+    const result = await adminService.updatePostStatus(postId, parsed.data.status, adminUser.id);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function removePost(req: Request, res: Response, next: NextFunction) {
   try {
     const postId = parseInt(req.params.id as string, 10);
@@ -269,6 +291,26 @@ export async function getTrendingSkills(req: Request, res: Response, next: NextF
 export async function getReputationOutliers(req: Request, res: Response, next: NextFunction) {
   try {
     const result = await adminService.getReputationOutliers();
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function adjustReputation(req: Request, res: Response, next: NextFunction) {
+  try {
+    const parsed = adjustReputationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, 'Invalid request data');
+    }
+
+    const adminUser = (req as any).adminUser;
+    const result = await adminService.adjustReputation(
+      parsed.data.userId,
+      parsed.data.delta,
+      parsed.data.reason,
+      adminUser.id
+    );
     res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);

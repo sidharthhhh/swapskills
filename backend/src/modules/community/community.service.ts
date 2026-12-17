@@ -1,8 +1,25 @@
 import { logger } from '../../config/logger';
 import { AppError } from '../../utils/AppError';
 import { sanitize } from '../../utils/sanitize';
+import prisma from '../../config/prisma';
 import { createNotification } from '../notifications/notifications.service';
 import * as communityModel from './community.model';
+
+async function containsBlockedKeyword(text: string): Promise<boolean> {
+  try {
+    const row = await prisma.platformConfig.findUnique({ where: { key: 'keyword_filter' } });
+    const cfg = row?.value as { enabled?: boolean; keywords?: string[] } | undefined;
+    if (!cfg || cfg.enabled === false || !Array.isArray(cfg.keywords) || cfg.keywords.length === 0) {
+      return false;
+    }
+    const lower = text.toLowerCase();
+    return cfg.keywords.some(
+      (kw) => typeof kw === 'string' && kw.trim().length > 0 && lower.includes(kw.trim().toLowerCase())
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Community service — business logic for communities, posts, comments, and upvotes.
@@ -71,15 +88,22 @@ export async function createPost(
   }
 
   const sanitizedContent = sanitize(content);
-  const result = await communityModel.createPost(communityId, authorId, sanitizedContent);
+  const flagged = await containsBlockedKeyword(sanitizedContent);
+  const result = await communityModel.createPost(
+    communityId,
+    authorId,
+    sanitizedContent,
+    flagged ? 'flagged' : 'active'
+  );
 
   logger.info('Post created', {
     postId: result.insertId,
     communityId,
     authorId,
+    status: result.status,
   });
 
-  return { id: result.insertId };
+  return { id: result.insertId, status: result.status };
 }
 
 /**

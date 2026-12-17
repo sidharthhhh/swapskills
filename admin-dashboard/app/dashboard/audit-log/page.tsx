@@ -18,6 +18,7 @@ export default function AuditLogPage() {
     queryKey: ['admin', 'audit-log', adminFilter, actionFilter, dateFrom, dateTo],
     queryFn: async () => {
       const params: Record<string, string> = { page: '1', limit: '50' };
+      if (adminFilter.trim()) params.admin = adminFilter.trim();
       if (actionFilter) params.action = actionFilter;
       if (dateFrom) params.date_from = dateFrom;
       if (dateTo) params.date_to = dateTo;
@@ -73,9 +74,13 @@ export default function AuditLogPage() {
               <option value="report_dismiss">Dismiss Report</option>
               <option value="report_remove_content">Remove Content (Report)</option>
               <option value="report_suspend_user">Suspend via Report</option>
+              <option value="post_approved">Approve Post</option>
               <option value="post_removed">Remove Post</option>
               <option value="skill_added">Add Skill</option>
               <option value="skill_deleted">Delete Skill</option>
+              <option value="reputation_adjusted">Adjust Reputation</option>
+              <option value="settings_updated">Update Settings</option>
+              <option value="admin_created">Create Admin</option>
             </select>
           </div>
           <div>

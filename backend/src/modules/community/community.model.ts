@@ -152,16 +152,18 @@ export async function countPostsByCommunity(
 export async function createPost(
   communityId: number,
   authorId: number,
-  content: string
+  content: string,
+  status: 'active' | 'flagged' = 'active'
 ) {
   const post = await prisma.post.create({
     data: {
       community_id: communityId,
       author_id: authorId,
       content,
+      status,
     }
   });
-  return { insertId: post.id };
+  return { insertId: post.id, status: post.status };
 }
 
 export async function findPostById(postId: number): Promise<PostRow | null> {
