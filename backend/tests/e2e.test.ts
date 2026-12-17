@@ -16,6 +16,7 @@ import WebSocket from 'ws';
 import app from '../src/app';
 import prisma from '../src/config/prisma';
 import { registerChatHandler } from '../src/sockets/chatHandler';
+import { pingUrl } from '../src/utils/keepAlive';
 
 interface TestResult {
   name: string;
@@ -220,8 +221,13 @@ async function main() {
   let uploadedFilePath = '';
 
   try {
-    // ── 1. Health ────────────────────────────────────────────────────────────
-    await runTest('GET /api/health returns connected DB status', async () => {
+    // ── 1. Health & Keep-Alive Ping ──────────────────────────────────────────
+    await runTest('GET /api/health and /api/ping return ok status', async () => {
+      const ping = await apiJson('GET', '/api/ping');
+      assert.equal(ping.status, 200, ping.text);
+      assert.equal(ping.json.status, 'ok');
+      assert.equal(await pingUrl(`${baseUrl}/api/ping`), 200);
+
       const res = await apiJson('GET', '/api/health');
       assert.equal(res.status, 200, res.text);
       assert.equal(res.json.status, 'ok');

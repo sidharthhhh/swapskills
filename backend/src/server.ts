@@ -8,6 +8,7 @@ import prisma from './config/prisma';
 import { redisClient } from './config/redis';
 import { logger } from './config/logger';
 import { registerChatHandler } from './sockets/chatHandler';
+import { startSelfPing } from './utils/keepAlive';
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 
@@ -35,9 +36,11 @@ app.set('io', io);
 // Register Socket.IO chat handler (/chat namespace)
 registerChatHandler(io);
 
-// Start server
+// Start server and 5-minute keep-alive self-ping
+let stopSelfPing: () => void = () => {};
 server.listen(PORT, () => {
   logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`);
+  stopSelfPing = startSelfPing(PORT);
 });
 
 // Graceful shutdown for zero-downtime restarts (Docker / Render / PM2)
@@ -54,6 +57,7 @@ async function gracefulShutdown(signal: string) {
   forceTimer.unref();
 
   try {
+    stopSelfPing();
     await new Promise<void>((resolve) => io.close(() => resolve()));
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await prisma.$disconnect();

@@ -12,6 +12,16 @@ import notificationsRoutes from '../modules/notifications/notifications.routes';
 import prisma from '../config/prisma';
 const router = Router();
 
+// Lightweight keep-alive endpoint (avoids waking or billing external DB on idle pings)
+router.get('/ping', (_req: Request, res: Response) => {
+  res.status(200).json({
+    status: 'ok',
+    service: 'swapskills-backend',
+    uptime: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
+
 // Health check endpoint — verifies DB connectivity
 router.get('/health', async (req: Request, res: Response) => {
   let dbStatus = 'disconnected';
