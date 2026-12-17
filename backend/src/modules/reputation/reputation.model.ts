@@ -86,19 +86,21 @@ export async function getUserTrust(userId: number): Promise<UserTrustRow | null>
 }
 
 export async function applyDelta(userId: number, delta: number): Promise<number> {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user) throw new Error(`User not found: ${userId}`);
+  return prisma.$transaction(async (tx: any) => {
+    const user = await tx.user.findUnique({ where: { id: userId } });
+    if (!user) throw new Error(`User not found: ${userId}`);
 
-  let newScore = Number(user.trust_score) + delta;
-  if (newScore > 100) newScore = 100;
-  if (newScore < 0) newScore = 0;
+    let newScore = Number(user.trust_score) + delta;
+    if (newScore > 100) newScore = 100;
+    if (newScore < 0) newScore = 0;
 
-  const updated = await prisma.user.update({
-    where: { id: userId },
-    data: { trust_score: newScore }
+    const updated = await tx.user.update({
+      where: { id: userId },
+      data: { trust_score: newScore }
+    });
+
+    return Number(updated.trust_score);
   });
-
-  return Number(updated.trust_score);
 }
 
 // ─── Ghost Count Queries ─────────────────────────────────────────────────────

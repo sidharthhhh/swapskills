@@ -7,7 +7,7 @@ import { z } from 'zod';
 // Profile update schema
 export const updateProfileSchema = z.object({
   bio: z.string().max(500).optional(),
-  availability: z.enum(['weekdays', 'weekends', 'flexible']).optional(),
+  availability: z.enum(['weekdays', 'weekends', 'evenings', 'flexible']).optional(),
   experience_level: z.enum(['beginner', 'intermediate', 'advanced', 'expert']).optional(),
 });
 

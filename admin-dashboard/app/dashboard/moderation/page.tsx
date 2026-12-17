@@ -11,9 +11,12 @@ interface FlaggedItem {
   id: number;
   content_type: 'message' | 'post' | 'comment';
   snippet: string;
+  author_id?: number;
   author_username: string;
   reporter_count: number;
   created_at: string;
+  _isReport?: boolean;
+  _reportId?: number;
 }
 
 const CONTENT_TYPE_ICONS: Record<string, React.ElementType> = {
@@ -60,7 +63,8 @@ export default function ModerationPage() {
         id: p.id,
         content_type: 'post' as const,
         snippet: (p.content ?? '').slice(0, 150),
-        author_username: p.author_username ?? 'Unknown',
+        author_id: p.author_id,
+        author_username: p.author?.username ?? p.author_username ?? 'Unknown',
         reporter_count: 1,
         created_at: p.created_at,
       }));
@@ -69,7 +73,7 @@ export default function ModerationPage() {
         id: r.id,
         content_type: (r.target_type === 'message' ? 'message' : r.target_type === 'comment' ? 'comment' : 'post') as 'message' | 'post' | 'comment',
         snippet: r.detail ?? r.reason ?? 'No details',
-        author_username: r.reporter_username ?? 'Unknown',
+        author_username: r.reporter?.username ?? r.reporter_username ?? 'Unknown',
         reporter_count: 1,
         created_at: r.created_at,
         _isReport: true,
@@ -82,20 +86,27 @@ export default function ModerationPage() {
   });
 
   const moderationAction = useMutation({
-    mutationFn: async ({ itemId, action, isReport }: { itemId: number; action: string; isReport?: boolean }) => {
+    mutationFn: async ({ itemId, action, isReport, authorId }: { itemId: number; action: string; isReport?: boolean; authorId?: number }) => {
       const token = session?.user.accessToken;
-      if (isReport || (selectedItem as any)?._isReport) {
+      if (isReport || selectedItem?._isReport) {
         // Resolve the report
-        const reportId = (selectedItem as any)?._reportId ?? itemId;
+        const reportId = selectedItem?._reportId ?? itemId;
         await api.put(
           `/api/v1/admin/reports/${reportId}`,
           { resolution: action === 'dismiss' ? 'dismiss' : action === 'remove_content' ? 'remove_content' : 'suspend_user' },
           { headers: { Authorization: `Bearer ${token}` } }
         );
       } else {
-        // Remove the post
+        // Remove the post (and optionally suspend the author)
         if (action === 'remove_content' || action === 'remove_and_suspend') {
           await api.delete(`/api/v1/admin/posts/${itemId}`, { headers: { Authorization: `Bearer ${token}` } });
+        }
+        if (action === 'remove_and_suspend' && authorId) {
+          await api.put(
+            `/api/v1/admin/users/${authorId}/status`,
+            { status: 'suspended', reason: `Suspended for flagged post #${itemId}` },
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
         }
       }
     },
@@ -140,11 +151,11 @@ export default function ModerationPage() {
                 const Icon = CONTENT_TYPE_ICONS[item.content_type] || FileText;
                 return (
                   <button
-                    key={item.id}
+                    key={`${item._isReport ? 'report' : 'post'}-${item.id}`}
                     onClick={() => setSelectedItem(item)}
                     className={cn(
                       'w-full text-left p-3 rounded-lg border transition-colors',
-                      selectedItem?.id === item.id
+                      selectedItem?.id === item.id && selectedItem?._isReport === item._isReport
                         ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
                         : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50'
                     )}
@@ -217,7 +228,7 @@ export default function ModerationPage() {
                     Remove Content
                   </button>
                   <button
-                    onClick={() => moderationAction.mutate({ itemId: selectedItem.id, action: 'remove_and_suspend', isReport: !!(selectedItem as any)._isReport })}
+                    onClick={() => moderationAction.mutate({ itemId: selectedItem.id, action: 'remove_and_suspend', isReport: !!selectedItem._isReport, authorId: selectedItem.author_id })}
                     disabled={moderationAction.isPending}
                     className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors disabled:opacity-50"
                   >

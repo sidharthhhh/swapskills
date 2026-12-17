@@ -119,15 +119,26 @@ export async function addReaction(req: Request, res: Response, next: NextFunctio
     const roomId = parseInt(req.params.roomId as string, 10);
     const { emoji } = req.body;
 
-    if (!emoji || typeof emoji !== 'string') {
-      res.status(400).json({ success: false, error: { message: 'Emoji is required' } });
+    if (isNaN(roomId) || roomId <= 0 || isNaN(messageId) || messageId <= 0) {
+      res.status(400).json({ success: false, error: { message: 'Invalid room or message ID' } });
+      return;
+    }
+
+    if (!emoji || typeof emoji !== 'string' || emoji.trim().length === 0 || emoji.length > 32) {
+      res.status(400).json({ success: false, error: { message: 'Valid emoji is required' } });
       return;
     }
 
     await chatService.verifyRoomParticipant(roomId, userId);
-    await chatService.addReaction(messageId, userId, emoji);
+    await chatService.addReaction(roomId, messageId, userId, emoji.trim());
 
-    res.status(201).json({ success: true, data: { messageId, emoji } });
+    const reactions = await chatService.getReactions(roomId, messageId);
+    const io = req.app.get('io');
+    if (io) {
+      io.of('/chat').to(`room:${roomId}`).emit('reaction_updated', { roomId, messageId, reactions });
+    }
+
+    res.status(201).json({ success: true, data: { messageId, emoji: emoji.trim(), reactions } });
   } catch (err) {
     next(err);
   }
@@ -141,10 +152,21 @@ export async function removeReaction(req: Request, res: Response, next: NextFunc
     const roomId = parseInt(req.params.roomId as string, 10);
     const emoji = decodeURIComponent(req.params.emoji as string);
 
-    await chatService.verifyRoomParticipant(roomId, userId);
-    await chatService.removeReaction(messageId, userId, emoji);
+    if (isNaN(roomId) || roomId <= 0 || isNaN(messageId) || messageId <= 0) {
+      res.status(400).json({ success: false, error: { message: 'Invalid room or message ID' } });
+      return;
+    }
 
-    res.status(200).json({ success: true, data: { message: 'Reaction removed' } });
+    await chatService.verifyRoomParticipant(roomId, userId);
+    await chatService.removeReaction(roomId, messageId, userId, emoji);
+
+    const reactions = await chatService.getReactions(roomId, messageId);
+    const io = req.app.get('io');
+    if (io) {
+      io.of('/chat').to(`room:${roomId}`).emit('reaction_updated', { roomId, messageId, reactions });
+    }
+
+    res.status(200).json({ success: true, data: { message: 'Reaction removed', reactions } });
   } catch (err) {
     next(err);
   }
@@ -157,10 +179,40 @@ export async function getReactions(req: Request, res: Response, next: NextFuncti
     const messageId = parseInt(req.params.messageId as string, 10);
     const roomId = parseInt(req.params.roomId as string, 10);
 
+    if (isNaN(roomId) || roomId <= 0 || isNaN(messageId) || messageId <= 0) {
+      res.status(400).json({ success: false, error: { message: 'Invalid room or message ID' } });
+      return;
+    }
+
     await chatService.verifyRoomParticipant(roomId, userId);
-    const reactions = await chatService.getReactions(messageId);
+    const reactions = await chatService.getReactions(roomId, messageId);
 
     res.status(200).json({ success: true, data: reactions });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// POST /rooms/:roomId/read — mark messages in a room as read via REST
+export async function markAsRead(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const userId = (req as any).user.id;
+    const roomId = parseInt(req.params.roomId as string, 10);
+
+    if (isNaN(roomId) || roomId <= 0) {
+      res.status(400).json({ success: false, error: { message: 'Invalid room ID' } });
+      return;
+    }
+
+    await chatService.verifyRoomParticipant(roomId, userId);
+    const readAt = await chatService.markAsRead(roomId, userId);
+
+    const io = req.app.get('io');
+    if (io) {
+      io.of('/chat').to(`room:${roomId}`).emit('read_receipt', { roomId, readAt, readerId: userId });
+    }
+
+    res.status(200).json({ success: true, data: { roomId, readAt } });
   } catch (err) {
     next(err);
   }

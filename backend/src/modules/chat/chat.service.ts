@@ -1,4 +1,5 @@
 import * as chatModel from './chat.model';
+import { createNotification } from '../notifications/notifications.service';
 import { AppError } from '../../utils/AppError';
 import { sanitizeChatMessage } from '../../utils/sanitize';
 import { logger } from '../../config/logger';
@@ -122,11 +123,19 @@ export async function sendMessage(
   fileName: string | null = null,
   fileSize: number | null = null
 ) {
-  // Sanitize message content
-  const sanitizedContent = sanitizeChatMessage(content);
+  // Sanitize message content (preserve code blocks when contentType === 'code')
+  const sanitizedContent = sanitizeChatMessage(content, contentType);
 
   if (!sanitizedContent || sanitizedContent.length === 0) {
     throw new AppError(400, 'Message content cannot be empty');
+  }
+
+  // Verify replyToId belongs to the same room (prevents cross-room IDOR)
+  if (replyToId !== null) {
+    const replyTarget = await chatModel.getMessageById(replyToId);
+    if (!replyTarget || replyTarget.room_id !== roomId) {
+      throw new AppError(400, 'Invalid reply target message');
+    }
   }
 
   // Persist message
@@ -150,6 +159,25 @@ export async function sendMessage(
   }
 
   logger.info('Message sent', { roomId, senderId, messageId: result.insertId });
+
+  // Notify the other participant (best-effort)
+  try {
+    const room = await chatModel.getRoomWithParticipants(roomId);
+    if (room) {
+      const recipientId = room.user_a_id === senderId ? room.user_b_id : room.user_a_id;
+      await createNotification(recipientId, 'new_message', {
+        roomId,
+        messageId: message.id,
+        senderUsername: message.sender_username,
+        message: `New message from ${message.sender_username}`,
+      });
+    }
+  } catch (err) {
+    logger.warn('Failed to create new_message notification', {
+      roomId,
+      error: err instanceof Error ? err.message : 'Unknown error',
+    });
+  }
 
   return {
     id: message.id,
@@ -190,22 +218,35 @@ export async function getUsernameById(userId: number): Promise<string | null> {
 // ─── Reactions ───────────────────────────────────────────────────────────────
 
 /**
+ * Verify a message belongs to the specified room (prevents cross-room IDOR).
+ */
+async function verifyMessageInRoom(roomId: number, messageId: number): Promise<void> {
+  const message = await chatModel.getMessageById(messageId);
+  if (!message || message.room_id !== roomId) {
+    throw new AppError(404, 'Message not found in this chat room');
+  }
+}
+
+/**
  * Add a reaction to a message.
  */
-export async function addReaction(messageId: number, userId: number, emoji: string) {
+export async function addReaction(roomId: number, messageId: number, userId: number, emoji: string) {
+  await verifyMessageInRoom(roomId, messageId);
   await chatModel.addReaction(messageId, userId, emoji);
 }
 
 /**
  * Remove a reaction from a message.
  */
-export async function removeReaction(messageId: number, userId: number, emoji: string) {
+export async function removeReaction(roomId: number, messageId: number, userId: number, emoji: string) {
+  await verifyMessageInRoom(roomId, messageId);
   await chatModel.removeReaction(messageId, userId, emoji);
 }
 
 /**
  * Get all reactions for a message.
  */
-export async function getReactions(messageId: number) {
+export async function getReactions(roomId: number, messageId: number) {
+  await verifyMessageInRoom(roomId, messageId);
   return chatModel.getReactions(messageId);
 }

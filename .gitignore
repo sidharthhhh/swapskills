@@ -21,9 +21,10 @@ keys/
 logs/
 *.log
 
-# IDE
+# IDE & Specs
 .idea/
 .vscode/
+.kiro/
 *.swp
 *.swo
 

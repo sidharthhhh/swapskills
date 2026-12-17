@@ -12,6 +12,8 @@ export interface SessionRow {
   match_id: number;
   teacher_id: number;
   learner_id: number;
+  teacher_username?: string;
+  learner_username?: string;
   skill_id: number;
   scheduled_at: Date;
   duration_min: number;
@@ -32,6 +34,10 @@ export interface MatchParticipantRow {
   id: number;
   user_a_id: number;
   user_b_id: number;
+  user_a_username: string;
+  user_b_username: string;
+  skill_a_teaches_b: number;
+  skill_b_teaches_a: number;
 }
 
 // ─── Match Verification (IDOR Prevention) ────────────────────────────────────
@@ -45,10 +51,28 @@ export async function verifyMatchParticipant(
       id: matchId,
       OR: [{ user_a_id: userId }, { user_b_id: userId }]
     },
-    select: { id: true, user_a_id: true, user_b_id: true }
+    select: {
+      id: true,
+      user_a_id: true,
+      user_b_id: true,
+      skill_a_teaches_b: true,
+      skill_b_teaches_a: true,
+      userA: { select: { username: true } },
+      userB: { select: { username: true } },
+    }
   });
 
-  return m ? { id: m.id, user_a_id: m.user_a_id, user_b_id: m.user_b_id } : null;
+  if (!m) return null;
+
+  return {
+    id: m.id,
+    user_a_id: m.user_a_id,
+    user_b_id: m.user_b_id,
+    user_a_username: m.userA.username,
+    user_b_username: m.userB.username,
+    skill_a_teaches_b: m.skill_a_teaches_b,
+    skill_b_teaches_a: m.skill_b_teaches_a,
+  };
 }
 
 // ─── Session Queries ─────────────────────────────────────────────────────────
@@ -77,6 +101,10 @@ export async function createSession(
 export async function getSessionsByMatchId(matchId: number): Promise<SessionRow[]> {
   const sessions = await prisma.session.findMany({
     where: { match_id: matchId },
+    include: {
+      teacher: { select: { username: true } },
+      learner: { select: { username: true } },
+    },
     orderBy: { scheduled_at: 'desc' }
   });
 
@@ -85,6 +113,35 @@ export async function getSessionsByMatchId(matchId: number): Promise<SessionRow[
     match_id: s.match_id,
     teacher_id: s.teacher_id,
     learner_id: s.learner_id,
+    teacher_username: s.teacher.username,
+    learner_username: s.learner.username,
+    skill_id: s.skill_id,
+    scheduled_at: s.scheduled_at,
+    duration_min: s.duration_min,
+    status: s.status,
+    created_at: s.created_at,
+  }));
+}
+
+export async function getSessionsByUserId(userId: number): Promise<SessionRow[]> {
+  const sessions = await prisma.session.findMany({
+    where: {
+      OR: [{ teacher_id: userId }, { learner_id: userId }],
+    },
+    include: {
+      teacher: { select: { username: true } },
+      learner: { select: { username: true } },
+    },
+    orderBy: { scheduled_at: 'desc' }
+  });
+
+  return sessions.map((s: any) => ({
+    id: s.id,
+    match_id: s.match_id,
+    teacher_id: s.teacher_id,
+    learner_id: s.learner_id,
+    teacher_username: s.teacher.username,
+    learner_username: s.learner.username,
     skill_id: s.skill_id,
     scheduled_at: s.scheduled_at,
     duration_min: s.duration_min,

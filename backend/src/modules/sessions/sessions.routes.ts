@@ -8,6 +8,9 @@ const router = Router();
 
 // All session routes require authentication
 
+// GET / — list all sessions for authenticated user
+router.get('/', authenticate, sessionsController.getUserSessions);
+
 // POST / — schedule a session
 router.post('/', authenticate, validate(createSessionSchema), sessionsController.scheduleSession);
 

@@ -1,6 +1,7 @@
 import { logger } from '../../config/logger';
 import { AppError } from '../../utils/AppError';
 import { sanitize } from '../../utils/sanitize';
+import { createNotification } from '../notifications/notifications.service';
 import * as communityModel from './community.model';
 
 /**
@@ -102,27 +103,21 @@ export async function deletePost(postId: number, userId: number): Promise<void> 
 // ─── Upvotes ─────────────────────────────────────────────────────────────────
 
 /**
- * Upvote a post. Idempotent — duplicate votes are silently ignored.
- * Uses INSERT IGNORE to prevent duplicates; only increments counter if insert succeeds.
+ * Toggle upvote on a post.
  */
-export async function upvotePost(postId: number, userId: number): Promise<void> {
+export async function upvotePost(postId: number, userId: number): Promise<{ upvoted: boolean; upvotes: number }> {
   const post = await communityModel.findPostById(postId);
   if (!post || post.status === 'removed') {
     throw new AppError(404, 'Post not found');
   }
 
-  const result = await communityModel.insertPostVote(userId, postId);
-
-  // Only increment if the vote was actually inserted (not a duplicate)
-  if (result.affectedRows > 0) {
-    await communityModel.incrementPostUpvotes(postId);
-    logger.info('Post upvoted', { postId, userId });
-  }
+  const result = await communityModel.togglePostVote(userId, postId);
+  logger.info('Post upvote toggled', { postId, userId, upvoted: result.upvoted });
+  return result;
 }
 
 /**
- * Upvote a comment. Idempotent — increments counter directly.
- * Note: The schema doesn't have a comment_votes table, so we just increment.
+ * Upvote a comment. Deduplicated via CommentVote table.
  */
 export async function upvoteComment(commentId: number, userId: number): Promise<void> {
   const comment = await communityModel.findCommentById(commentId);
@@ -130,8 +125,11 @@ export async function upvoteComment(commentId: number, userId: number): Promise<
     throw new AppError(404, 'Comment not found');
   }
 
-  await communityModel.incrementCommentUpvotes(commentId);
-  logger.info('Comment upvoted', { commentId, userId });
+  const result = await communityModel.insertCommentVote(userId, commentId);
+  if (result.affectedRows > 0) {
+    await communityModel.incrementCommentUpvotes(commentId);
+    logger.info('Comment upvoted', { commentId, userId });
+  }
 }
 
 // ─── Comments ────────────────────────────────────────────────────────────────
@@ -151,11 +149,13 @@ export async function addComment(
   }
 
   // Validate parent comment exists if parentId is provided
+  let parentCommentAuthorId: number | null = null;
   if (parentId) {
     const parentComment = await communityModel.findCommentById(parentId);
     if (!parentComment || parentComment.post_id !== postId) {
       throw new AppError(400, 'Invalid parent comment');
     }
+    parentCommentAuthorId = parentComment.author_id;
   }
 
   const sanitizedContent = sanitize(content);
@@ -171,6 +171,26 @@ export async function addComment(
     postId,
     authorId,
   });
+
+  // Notify post author and parent comment author (best-effort, excluding self-replies)
+  const notifyUserIds = new Set<number>();
+  if (post.author_id !== authorId) notifyUserIds.add(post.author_id);
+  if (parentCommentAuthorId && parentCommentAuthorId !== authorId) notifyUserIds.add(parentCommentAuthorId);
+
+  for (const targetUserId of notifyUserIds) {
+    try {
+      await createNotification(targetUserId, 'community_reply', {
+        postId,
+        commentId: result.insertId,
+        message: 'Someone replied to your community post',
+      });
+    } catch (err) {
+      logger.warn('Failed to create community reply notification', {
+        targetUserId,
+        error: err instanceof Error ? err.message : 'Unknown error',
+      });
+    }
+  }
 
   return { id: result.insertId };
 }
@@ -192,6 +212,6 @@ export async function getPostComments(postId: number, userId: number | null) {
 /**
  * Get top 10 trending posts by upvotes from the last 7 days.
  */
-export async function getTrendingPosts() {
-  return communityModel.findTrendingPosts();
+export async function getTrendingPosts(userId: number | null = null) {
+  return communityModel.findTrendingPosts(userId);
 }

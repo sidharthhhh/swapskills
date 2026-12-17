@@ -1,21 +1,22 @@
-/// Stub implementation for non-web platforms.
-/// On mobile, you'd use flutter_secure_storage here instead.
-/// For now this uses a simple in-memory map as fallback.
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-final Map<String, String> _store = {};
+/// Persistent encrypted storage implementation for mobile/desktop platforms.
+const FlutterSecureStorage _storage = FlutterSecureStorage(
+  aOptions: AndroidOptions(encryptedSharedPreferences: true),
+);
 
-String? read(String key) {
-  return _store[key];
+Future<String?> read(String key) async {
+  return _storage.read(key: key);
 }
 
-void write(String key, String value) {
-  _store[key] = value;
+Future<void> write(String key, String value) async {
+  await _storage.write(key: key, value: value);
 }
 
-void delete(String key) {
-  _store.remove(key);
+Future<void> delete(String key) async {
+  await _storage.delete(key: key);
 }
 
-void deleteAll() {
-  _store.clear();
+Future<void> deleteAll() async {
+  await _storage.deleteAll();
 }

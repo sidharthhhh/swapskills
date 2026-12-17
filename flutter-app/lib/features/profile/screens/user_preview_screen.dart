@@ -173,8 +173,6 @@ class UserPreviewScreen extends ConsumerWidget {
   }
 
   Future<void> _sendRequest(BuildContext context, WidgetRef ref, UserProfile profile) async {
-    // For a basic request, we need skill IDs. Since we're viewing a profile,
-    // we'll send a request with the first matching teach/learn skill pair.
     if (profile.teachSkills.isEmpty || profile.learnSkills.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('This user has no skills configured for matching')),
@@ -182,14 +180,36 @@ class UserPreviewScreen extends ConsumerWidget {
       return;
     }
 
+    final receiverId = int.tryParse(profile.id ?? '');
+    if (receiverId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to identify target user ID')),
+      );
+      return;
+    }
+
+    final myProfile = ref.read(profileProvider).valueOrNull;
+    // Sender teaches something the receiver wants to learn; sender learns something the receiver teaches.
+    final myTeachIds = myProfile?.teachSkills.map((s) => s.id).toSet() ?? <String>{};
+    final myLearnIds = myProfile?.learnSkills.map((s) => s.id).toSet() ?? <String>{};
+
+    final teachSkill = profile.learnSkills.firstWhere(
+      (s) => myTeachIds.contains(s.id),
+      orElse: () => profile.learnSkills.first,
+    );
+    final learnSkill = profile.teachSkills.firstWhere(
+      (s) => myLearnIds.contains(s.id),
+      orElse: () => profile.teachSkills.first,
+    );
+
     try {
       final api = ref.read(apiServiceProvider);
       final response = await api.dio.post(
         '/api/v1/matches/request',
         data: {
-          'receiverId': int.tryParse(uid) ?? uid,
-          'teachSkillId': int.tryParse(profile.teachSkills.first.id) ?? profile.teachSkills.first.id,
-          'learnSkillId': int.tryParse(profile.learnSkills.first.id) ?? profile.learnSkills.first.id,
+          'receiverId': receiverId,
+          'teachSkillId': int.tryParse(teachSkill.id) ?? teachSkill.id,
+          'learnSkillId': int.tryParse(learnSkill.id) ?? learnSkill.id,
         },
       );
 

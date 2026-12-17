@@ -43,6 +43,7 @@ model User {
   posts                 Post[]
   comments              Comment[]
   postVotes             PostVote[]
+  commentVotes          CommentVote[]
   reportsFiled          Report[] @relation("ReportsFiled")
   blocksAsBlocker       Block[] @relation("BlocksAsBlocker")
   blocksAsBlocked       Block[] @relation("BlocksAsBlocked")
@@ -254,10 +255,22 @@ model Comment {
   status     String   @default("active")
   created_at DateTime @default(now())
 
-  post       Post     @relation(fields: [post_id], references: [id], onDelete: Cascade)
-  author     User     @relation(fields: [author_id], references: [id], onDelete: Cascade)
-  parent     Comment? @relation("CommentReplies", fields: [parent_id], references: [id])
-  replies    Comment[] @relation("CommentReplies")
+  post       Post          @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  author     User          @relation(fields: [author_id], references: [id], onDelete: Cascade)
+  parent     Comment?      @relation("CommentReplies", fields: [parent_id], references: [id])
+  replies    Comment[]     @relation("CommentReplies")
+  votes      CommentVote[]
+}
+
+model CommentVote {
+  user_id    Int
+  comment_id Int
+  created_at DateTime @default(now())
+
+  user       User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  comment    Comment @relation(fields: [comment_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, comment_id])
 }
 
 model PostVote {
@@ -349,4 +362,10 @@ model DeviceToken {
   created_at DateTime @default(now())
 
   user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
+
+model PlatformConfig {
+  key        String   @id @db.VarChar(100)
+  value      Json
+  updated_at DateTime @default(now()) @updatedAt
 }

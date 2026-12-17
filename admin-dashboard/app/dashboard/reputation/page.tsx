@@ -32,6 +32,7 @@ interface ReputationData {
 const STATUS_STYLES: Record<string, string> = {
   active: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
   cooldown: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300',
+  suspended: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300',
   banned: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
 };
 
@@ -106,7 +107,7 @@ export default function ReputationPage() {
         username: u.username ?? '',
         trust_score: Number(u.trust_score) || 0,
         ghost_events: Number(u.ghost_count) || 0,
-        no_shows: 0,
+        no_shows: Number(u.no_shows) || 0,
         status: u.status ?? 'active',
       }));
 

@@ -121,7 +121,10 @@ class _ActiveMatchTile extends StatelessWidget {
         trailing: const Icon(Icons.chat_bubble_outline),
         onTap: () {
           if (match.chatRoomId.isNotEmpty) {
-            context.push('/chat/${match.chatRoomId}');
+            final partnerQuery = match.partnerUsername.isNotEmpty
+                ? '?partner=${Uri.encodeComponent(match.partnerUsername)}'
+                : '';
+            context.push('/chat/${match.chatRoomId}$partnerQuery');
           }
         },
       ),

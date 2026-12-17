@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { verifyToken } from '../utils/tokenService';
+import { verifyTokenWithRevocation } from '../utils/tokenService';
 import { logger } from '../config/logger';
 import { findUserByUid } from '../modules/auth/auth.model';
 import { AppError } from '../utils/AppError';
@@ -42,10 +42,10 @@ export async function authenticate(
 
     const token = authHeader.slice(7);
 
-    // 2. Verify token using RS256
+    // 2. Verify token using RS256 and check Redis revocation list
     let payload;
     try {
-      payload = verifyToken(token);
+      payload = await verifyTokenWithRevocation(token);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Token verification failed';
       logger.warn('Auth failed: token verification error', {
@@ -56,9 +56,7 @@ export async function authenticate(
       throw new AppError(401, 'Authentication required');
     }
 
-    // 3. (Token revocation check removed since Redis is disabled)
-
-    // 4. Look up user by uid from token payload
+    // 3. Look up user by uid from token payload
     const user = await findUserByUid(payload.sub);
     if (!user) {
       logger.warn('Auth failed: user not found for token', {

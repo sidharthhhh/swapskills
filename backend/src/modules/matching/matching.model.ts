@@ -26,9 +26,21 @@ export interface MatchRequestRow {
   status: string;
   created_at: Date;
   sender_username: string;
+  sender_trust_score: number;
   receiver_username: string;
   teach_skill_name: string;
   learn_skill_name: string;
+}
+
+async function getSkillNameMap(skillIds: number[]): Promise<Map<number, string>> {
+  const uniqueIds = Array.from(new Set(skillIds.filter((id) => Number.isInteger(id) && id > 0)));
+  if (uniqueIds.length === 0) return new Map();
+
+  const skills = await prisma.skill.findMany({
+    where: { id: { in: uniqueIds } },
+    select: { id: true, name: true },
+  });
+  return new Map<number, string>(skills.map((s: any) => [s.id, s.name]));
 }
 
 export interface MatchRow {
@@ -59,20 +71,44 @@ export async function findComplementaryUsers(
     return [];
   }
 
-  // Get blocked and blocking users
-  const blocks = await prisma.block.findMany({
-    where: {
-      OR: [
-        { blocker_id: userId },
-        { blocked_id: userId }
-      ]
-    }
-  });
+  // Get blocked/blocking users, existing pending/accepted requests, and active matches
+  const [blocks, existingRequests, existingMatches] = await Promise.all([
+    prisma.block.findMany({
+      where: {
+        OR: [
+          { blocker_id: userId },
+          { blocked_id: userId }
+        ]
+      }
+    }),
+    prisma.matchRequest.findMany({
+      where: {
+        OR: [{ sender_id: userId }, { receiver_id: userId }],
+        status: { in: ['pending', 'accepted'] },
+      },
+      select: { sender_id: true, receiver_id: true },
+    }),
+    prisma.match.findMany({
+      where: {
+        OR: [{ user_a_id: userId }, { user_b_id: userId }],
+        status: 'active',
+      },
+      select: { user_a_id: true, user_b_id: true },
+    }),
+  ]);
 
   const excludedUserIds = new Set<number>();
   blocks.forEach((b: any) => {
     if (b.blocker_id === userId) excludedUserIds.add(b.blocked_id);
     if (b.blocked_id === userId) excludedUserIds.add(b.blocker_id);
+  });
+  existingRequests.forEach((r: any) => {
+    excludedUserIds.add(r.sender_id);
+    excludedUserIds.add(r.receiver_id);
+  });
+  existingMatches.forEach((m: any) => {
+    excludedUserIds.add(m.user_a_id);
+    excludedUserIds.add(m.user_b_id);
   });
   excludedUserIds.add(userId);
 
@@ -157,16 +193,14 @@ export async function getMatchRequestById(requestId: number): Promise<MatchReque
   const req = await prisma.matchRequest.findUnique({
     where: { id: requestId },
     include: {
-      sender: { select: { username: true } },
+      sender: { select: { username: true, trust_score: true } },
       receiver: { select: { username: true } },
     }
   });
 
   if (!req) return null;
 
-  // We need the skill names, so we have to fetch them
-  const teachSkill = await prisma.skill.findUnique({ where: { id: req.teach_skill_id } });
-  const learnSkill = await prisma.skill.findUnique({ where: { id: req.learn_skill_id } });
+  const skillMap = await getSkillNameMap([req.teach_skill_id, req.learn_skill_id]);
 
   return {
     id: req.id,
@@ -177,9 +211,10 @@ export async function getMatchRequestById(requestId: number): Promise<MatchReque
     status: req.status,
     created_at: req.created_at,
     sender_username: req.sender.username,
+    sender_trust_score: Number(req.sender.trust_score),
     receiver_username: req.receiver.username,
-    teach_skill_name: teachSkill?.name || '',
-    learn_skill_name: learnSkill?.name || '',
+    teach_skill_name: skillMap.get(req.teach_skill_id) || '',
+    learn_skill_name: skillMap.get(req.learn_skill_id) || '',
   };
 }
 
@@ -187,33 +222,29 @@ export async function getPendingRequestsForUser(userId: number): Promise<MatchRe
   const reqs = await prisma.matchRequest.findMany({
     where: { receiver_id: userId, status: 'pending' },
     include: {
-      sender: { select: { username: true } },
+      sender: { select: { username: true, trust_score: true } },
       receiver: { select: { username: true } },
     },
     orderBy: { created_at: 'desc' }
   });
 
-  // To optimize, we could fetch all unique skill ids, but let's just do it sequentially or use queryRaw
-  const results: MatchRequestRow[] = [];
-  for (const req of reqs) {
-    const teachSkill = await prisma.skill.findUnique({ where: { id: req.teach_skill_id } });
-    const learnSkill = await prisma.skill.findUnique({ where: { id: req.learn_skill_id } });
-    results.push({
-      id: req.id,
-      sender_id: req.sender_id,
-      receiver_id: req.receiver_id,
-      teach_skill_id: req.teach_skill_id,
-      learn_skill_id: req.learn_skill_id,
-      status: req.status,
-      created_at: req.created_at,
-      sender_username: req.sender.username,
-      receiver_username: req.receiver.username,
-      teach_skill_name: teachSkill?.name || '',
-      learn_skill_name: learnSkill?.name || '',
-    });
-  }
+  const skillIds = reqs.flatMap((r: any) => [r.teach_skill_id, r.learn_skill_id]);
+  const skillMap = await getSkillNameMap(skillIds);
 
-  return results;
+  return reqs.map((req: any) => ({
+    id: req.id,
+    sender_id: req.sender_id,
+    receiver_id: req.receiver_id,
+    teach_skill_id: req.teach_skill_id,
+    learn_skill_id: req.learn_skill_id,
+    status: req.status,
+    created_at: req.created_at,
+    sender_username: req.sender.username,
+    sender_trust_score: Number(req.sender.trust_score),
+    receiver_username: req.receiver.username,
+    teach_skill_name: skillMap.get(req.teach_skill_id) || '',
+    learn_skill_name: skillMap.get(req.learn_skill_id) || '',
+  }));
 }
 
 export async function updateMatchRequestStatus(
@@ -244,8 +275,8 @@ export async function createMatchWithChatRoom(
   userBId: number,
   skillATeachesB: number,
   skillBTeachesA: number
-): Promise<number> {
-  const match = await prisma.$transaction(async (tx: any) => {
+): Promise<{ matchId: number; chatRoomId: number }> {
+  const created = await prisma.$transaction(async (tx: any) => {
     const newMatch = await tx.match.create({
       data: {
         user_a_id: userAId,
@@ -255,14 +286,14 @@ export async function createMatchWithChatRoom(
       }
     });
 
-    await tx.chatRoom.create({
+    const room = await tx.chatRoom.create({
       data: { match_id: newMatch.id }
     });
 
-    return newMatch;
+    return { matchId: newMatch.id, chatRoomId: room.id };
   });
 
-  return match.id;
+  return created;
 }
 
 export async function getActiveMatchesForUser(userId: number): Promise<MatchRow[]> {
@@ -279,30 +310,25 @@ export async function getActiveMatchesForUser(userId: number): Promise<MatchRow[
     orderBy: { created_at: 'desc' }
   });
 
-  const results: MatchRow[] = [];
-  for (const m of matches) {
-    const s1 = await prisma.skill.findUnique({ where: { id: m.skill_a_teaches_b } });
-    const s2 = await prisma.skill.findUnique({ where: { id: m.skill_b_teaches_a } });
+  const skillIds = matches.flatMap((m: any) => [m.skill_a_teaches_b, m.skill_b_teaches_a]);
+  const skillMap = await getSkillNameMap(skillIds);
 
-    results.push({
-      id: m.id,
-      user_a_id: m.user_a_id,
-      user_b_id: m.user_b_id,
-      skill_a_teaches_b: m.skill_a_teaches_b,
-      skill_b_teaches_a: m.skill_b_teaches_a,
-      status: m.status,
-      sessions_a: m.sessions_a,
-      sessions_b: m.sessions_b,
-      created_at: m.created_at,
-      user_a_username: m.userA.username,
-      user_b_username: m.userB.username,
-      skill_a_name: s1?.name || '',
-      skill_b_name: s2?.name || '',
-      chat_room_id: m.chatRoom ? m.chatRoom.id : 0,
-    });
-  }
-
-  return results;
+  return matches.map((m: any) => ({
+    id: m.id,
+    user_a_id: m.user_a_id,
+    user_b_id: m.user_b_id,
+    skill_a_teaches_b: m.skill_a_teaches_b,
+    skill_b_teaches_a: m.skill_b_teaches_a,
+    status: m.status,
+    sessions_a: m.sessions_a,
+    sessions_b: m.sessions_b,
+    created_at: m.created_at,
+    user_a_username: m.userA.username,
+    user_b_username: m.userB.username,
+    skill_a_name: skillMap.get(m.skill_a_teaches_b) || '',
+    skill_b_name: skillMap.get(m.skill_b_teaches_a) || '',
+    chat_room_id: m.chatRoom ? m.chatRoom.id : 0,
+  }));
 }
 
 export async function getMatchById(matchId: number): Promise<MatchRow | null> {
@@ -317,8 +343,7 @@ export async function getMatchById(matchId: number): Promise<MatchRow | null> {
 
   if (!m) return null;
 
-  const s1 = await prisma.skill.findUnique({ where: { id: m.skill_a_teaches_b } });
-  const s2 = await prisma.skill.findUnique({ where: { id: m.skill_b_teaches_a } });
+  const skillMap = await getSkillNameMap([m.skill_a_teaches_b, m.skill_b_teaches_a]);
 
   return {
     id: m.id,
@@ -332,8 +357,8 @@ export async function getMatchById(matchId: number): Promise<MatchRow | null> {
     created_at: m.created_at,
     user_a_username: m.userA.username,
     user_b_username: m.userB.username,
-    skill_a_name: s1?.name || '',
-    skill_b_name: s2?.name || '',
+    skill_a_name: skillMap.get(m.skill_a_teaches_b) || '',
+    skill_b_name: skillMap.get(m.skill_b_teaches_a) || '',
     chat_room_id: m.chatRoom ? m.chatRoom.id : 0,
   };
 }

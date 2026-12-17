@@ -1,4 +1,6 @@
 import * as matchingModel from './matching.model';
+import { applyReputationEvent } from '../reputation/reputation.service';
+import { createNotification } from '../notifications/notifications.service';
 import { logger } from '../../config/logger';
 import { AppError } from '../../utils/AppError';
 
@@ -71,6 +73,21 @@ export async function sendMatchRequest(
 
   logger.info('Match request sent', { senderId, receiverId, requestId: result.insertId });
 
+  try {
+    await createNotification(receiverId, 'match_request', {
+      requestId: result.insertId,
+      senderId,
+      teachSkillId,
+      learnSkillId,
+      message: 'You received a new skill exchange request',
+    });
+  } catch (err) {
+    logger.warn('Failed to create match request notification', {
+      receiverId,
+      error: err instanceof Error ? err.message : 'Unknown error',
+    });
+  }
+
   return { id: result.insertId, status: 'pending' };
 }
 
@@ -84,6 +101,7 @@ export async function getPendingRequests(userId: number) {
     id: r.id,
     senderId: r.sender_id,
     senderUsername: r.sender_username,
+    senderTrustScore: r.sender_trust_score,
     teachSkillId: r.teach_skill_id,
     teachSkillName: r.teach_skill_name,
     learnSkillId: r.learn_skill_id,
@@ -132,16 +150,30 @@ export async function handleMatchRequestAction(
   // user_b = receiver (teaches learn_skill_id to sender)
   // skill_a_teaches_b = teach_skill_id (what sender teaches receiver)
   // skill_b_teaches_a = learn_skill_id (what receiver teaches sender)
-  const matchId = await matchingModel.createMatchWithChatRoom(
+  const { matchId, chatRoomId } = await matchingModel.createMatchWithChatRoom(
     request.sender_id,
     request.receiver_id,
     request.teach_skill_id,
     request.learn_skill_id
   );
 
-  logger.info('Match created', { matchId, requestId, userId });
+  logger.info('Match created', { matchId, chatRoomId, requestId, userId });
 
-  return { id: requestId, status: 'accepted', matchId };
+  try {
+    await createNotification(request.sender_id, 'match_accepted', {
+      matchId,
+      chatRoomId,
+      requestId,
+      message: `${request.receiver_username} accepted your skill exchange request!`,
+    });
+  } catch (err) {
+    logger.warn('Failed to create match accepted notification', {
+      senderId: request.sender_id,
+      error: err instanceof Error ? err.message : 'Unknown error',
+    });
+  }
+
+  return { id: requestId, status: 'accepted', matchId, chatRoomId };
 }
 
 // ─── Active Matches ──────────────────────────────────────────────────────────
@@ -223,6 +255,10 @@ export async function completeMatch(userId: number, matchId: number) {
   await matchingModel.updateMatchStatus(matchId, 'completed');
   logger.info('Match completed', { matchId, userId });
 
+  // Reward both participants with exchange_complete reputation
+  await applyReputationEvent(match.user_a_id, 'exchange_complete', `Match ${matchId} completed`);
+  await applyReputationEvent(match.user_b_id, 'exchange_complete', `Match ${matchId} completed`);
+
   return { id: matchId, status: 'completed' };
 }
 
@@ -266,6 +302,22 @@ export async function endorsePartner(
 
   await matchingModel.createEndorsement(userId, endorsedId, skillId, matchId, rating);
   logger.info('Partner endorsed', { endorserId: userId, endorsedId, matchId, skillId, rating });
+
+  // Award reputation and send notification to endorsed user
+  await applyReputationEvent(endorsedId, 'endorsement_received', `Endorsed in match ${matchId} (rating ${rating}/5)`);
+  try {
+    await createNotification(endorsedId, 'endorsement_received', {
+      matchId,
+      skillId,
+      rating,
+      message: `You received a ${rating}-star skill endorsement!`,
+    });
+  } catch (err) {
+    logger.warn('Failed to create endorsement notification', {
+      endorsedId,
+      error: err instanceof Error ? err.message : 'Unknown error',
+    });
+  }
 
   return { matchId, endorsedId, skillId, rating };
 }

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../services/api_service.dart';
 import '../../../services/secure_storage_service.dart';
+import '../../../services/socket_service.dart';
 
 /// Represents the current authentication state.
 sealed class AuthState {
@@ -64,9 +65,21 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
         await storage.saveAccessToken(data['accessToken'] as String);
         await storage.saveRefreshToken(data['refreshToken'] as String);
 
-        // We don't get user info from refresh, so mark as authenticated
-        // with minimal info. The app can fetch profile separately.
-        return const AuthAuthenticated(userId: '', username: '');
+        // Fetch profile so userId & username are populated for chat alignment and greetings.
+        String userId = '';
+        String username = '';
+        try {
+          final meResp = await api.dio.get('/api/v1/users/me');
+          final meData = meResp.data is Map ? meResp.data['data'] : null;
+          if (meData is Map) {
+            userId = meData['id']?.toString() ?? meData['uid']?.toString() ?? '';
+            username = meData['username'] as String? ?? '';
+          }
+        } catch (_) {
+          // Best-effort profile lookup.
+        }
+
+        return AuthAuthenticated(userId: userId, username: username);
       }
     } catch (_) {
       // Silent auth failed — clear stale tokens.
@@ -142,12 +155,13 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
           await storage.saveAccessToken(data['accessToken'] as String);
           await storage.saveRefreshToken(data['refreshToken'] as String);
 
-          final username = data['username'] as String? ?? '';
+          final user = data['user'] as Map<String, dynamic>?;
+          final username = user?['username'] as String? ?? data['username'] as String? ?? '';
           final recoveryKey = data['recoveryKey'] as String? ?? '';
 
           state = AsyncValue.data(
             AuthAuthenticated(
-              userId: data['uid']?.toString() ?? data['id']?.toString() ?? '',
+              userId: user?['id']?.toString() ?? user?['uid']?.toString() ?? data['uid']?.toString() ?? '',
               username: username,
             ),
           );
@@ -172,19 +186,41 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     }
   }
 
+  /// Mark auth state as authenticated (used after recovery key confirmation).
+  void setAuthenticated({required String userId, required String username}) {
+    state = AsyncValue.data(
+      AuthAuthenticated(userId: userId, username: username),
+    );
+  }
+
   /// Log out the current user, clear tokens, and notify the backend.
   Future<void> logout() async {
     final storage = ref.read(secureStorageServiceProvider);
+    final refreshToken = await storage.getRefreshToken();
 
     try {
-      final api = ref.read(apiServiceProvider);
-      await api.dio.post('/api/auth/logout');
+      if (refreshToken != null) {
+        final api = ref.read(apiServiceProvider);
+        await api.dio.post(
+          '/api/auth/logout',
+          data: {'refreshToken': refreshToken},
+        );
+      }
     } catch (_) {
       // Best-effort logout notification to backend.
     }
 
+    _refDisconnectSocket();
     await storage.clearTokens();
     state = const AsyncValue.data(AuthUnauthenticated());
+  }
+
+  void _refDisconnectSocket() {
+    try {
+      ref.read(socketServiceProvider).disconnect();
+    } catch (_) {
+      // Ignore if socket provider not initialized
+    }
   }
 
   /// Refresh the access token using the stored refresh token.
@@ -222,10 +258,13 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
   String _extractErrorMessage(DioException e) {
     if (e.response?.data is Map) {
       final data = e.response!.data as Map;
-      if (data.containsKey('message')) {
+      if (data['message'] is String) {
         return data['message'] as String;
       }
-      if (data.containsKey('error')) {
+      if (data['error'] is Map && data['error']['message'] is String) {
+        return data['error']['message'] as String;
+      }
+      if (data['error'] is String) {
         return data['error'] as String;
       }
     }

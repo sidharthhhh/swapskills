@@ -43,4 +43,10 @@ router.get('/reputation/outliers', adminController.getReputationOutliers);
 // ─── Audit Log ────────────────────────────────────────────────────────────────
 router.get('/audit-log', adminController.getAuditLog);
 
+// ─── Admin Accounts & Settings (super_admin only) ─────────────────────────────
+router.get('/admins', adminController.listAdmins);
+router.post('/admins', adminController.createAdmin);
+router.get('/settings', adminController.getSettings);
+router.put('/settings', adminController.updateSettings);
+
 export default router;

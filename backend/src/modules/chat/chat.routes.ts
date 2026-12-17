@@ -19,6 +19,9 @@ router.get('/rooms/:roomId/messages', authenticate, chatController.getMessages);
 // POST /rooms/:roomId/messages — send a message via REST
 router.post('/rooms/:roomId/messages', authenticate, chatController.sendMessage);
 
+// POST /rooms/:roomId/read — mark room messages as read via REST
+router.post('/rooms/:roomId/read', authenticate, chatController.markAsRead);
+
 // POST /rooms/:roomId/messages/:messageId/reactions — add reaction
 router.post('/rooms/:roomId/messages/:messageId/reactions', authenticate, chatController.addReaction);
 

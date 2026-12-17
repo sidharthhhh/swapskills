@@ -14,6 +14,7 @@ export const adminLoginSchema = z.object({
 export const updateUserStatusSchema = z.object({
   status: z.enum(['active', 'suspended', 'banned', 'cooldown']),
   reason: z.string().min(1).max(500),
+  duration: z.coerce.number().int().min(1).max(365).optional(),
 });
 
 /**
@@ -81,4 +82,23 @@ export const postListFilterSchema = paginationSchema.extend({
 export const addSkillSchema = z.object({
   name: z.string().min(1).max(100).trim(),
   category: z.enum(['programming', 'devops', 'cloud', 'ai_ml', 'design', 'business', 'languages', 'finance', 'productivity', 'career']),
+});
+
+/**
+ * Create admin user schema
+ */
+export const createAdminSchema = z.object({
+  username: z.string().min(3).max(64).trim(),
+  email: z.string().email().max(255).trim(),
+  password: z.string().min(8).max(128),
+  role: z.enum(['super_admin', 'moderator', 'analyst']),
+});
+
+/**
+ * Platform settings schema
+ */
+export const platformSettingsSchema = z.object({
+  config: z.record(z.string(), z.any()).optional(),
+  keywords: z.array(z.string().min(1).max(100)).optional(),
+  keywordFilterEnabled: z.boolean().optional(),
 });

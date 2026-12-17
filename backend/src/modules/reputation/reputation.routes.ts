@@ -38,10 +38,13 @@ router.get('/me', async (req: Request, res: Response, next: NextFunction) => {
     }
 
     res.status(200).json({
-      trust_score: trustInfo.trust_score,
-      status: trustInfo.status,
-      cooldown_until: trustInfo.cooldown_until,
-      events,
+      success: true,
+      data: {
+        trust_score: trustInfo.trust_score,
+        status: trustInfo.status,
+        cooldown_until: trustInfo.cooldown_until,
+        events,
+      },
     });
   } catch (err) {
     next(err);

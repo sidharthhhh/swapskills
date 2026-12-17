@@ -25,8 +25,21 @@ async function main() {
       create: skill,
     });
     createdSkills.push(created);
+
+    const existingCommunity = await prisma.community.findFirst({
+      where: { skill_id: created.id },
+    });
+    if (!existingCommunity) {
+      await prisma.community.create({
+        data: {
+          skill_id: created.id,
+          name: `${created.name} Hub`,
+          description: `Discuss, share resources, and ask questions about ${created.name}.`,
+        },
+      });
+    }
   }
-  console.log(`Created ${createdSkills.length} skills.`);
+  console.log(`Created ${createdSkills.length} skills and ensured communities.`);
 
   // 2. Create Users
   const passwordHash = await bcrypt.hash('password123', 10);

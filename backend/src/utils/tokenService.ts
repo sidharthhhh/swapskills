@@ -2,29 +2,43 @@ import jwt, { JwtPayload } from 'jsonwebtoken';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { redisClient } from '../config/redis';
+import { logger } from '../config/logger';
 
 const privateKeyPath = process.env.JWT_PRIVATE_KEY || './keys/private.pem';
 const publicKeyPath = process.env.JWT_PUBLIC_KEY || './keys/public.pem';
+const DEFAULT_REVOCATION_TTL_SECONDS = 15 * 60; // 15 minutes
 
 let privateKey: string;
 let publicKey: string;
 
 /**
- * Lazily load the private key from the file system.
+ * Load a PEM key either from an inline env string (for PaaS like Render) or from disk.
+ */
+function loadPemKey(valueOrPath: string): string {
+  const trimmed = valueOrPath.trim();
+  if (trimmed.includes('-----BEGIN')) {
+    return trimmed.replace(/\\n/g, '\n');
+  }
+  return fs.readFileSync(path.resolve(trimmed), 'utf8');
+}
+
+/**
+ * Lazily load the private key from env or file system.
  */
 function getPrivateKey(): string {
   if (!privateKey) {
-    privateKey = fs.readFileSync(path.resolve(privateKeyPath), 'utf8');
+    privateKey = loadPemKey(process.env.JWT_PRIVATE_KEY_PEM || privateKeyPath);
   }
   return privateKey;
 }
 
 /**
- * Lazily load the public key from the file system.
+ * Lazily load the public key from env or file system.
  */
 function getPublicKey(): string {
   if (!publicKey) {
-    publicKey = fs.readFileSync(path.resolve(publicKeyPath), 'utf8');
+    publicKey = loadPemKey(process.env.JWT_PUBLIC_KEY_PEM || publicKeyPath);
   }
   return publicKey;
 }
@@ -36,10 +50,9 @@ export interface TokenPayload extends JwtPayload {
 }
 
 /**
- * In-memory set of revoked JTIs.
- * Used instead of Redis for token revocation tracking.
+ * Fallback in-memory set if Redis is temporarily unavailable.
  */
-const revokedTokens: Set<string> = new Set();
+const revokedTokensFallback: Set<string> = new Set();
 
 /**
  * Generate a unique JTI (JWT ID) for token identification.
@@ -73,16 +86,14 @@ export function generateRefreshToken(userId: string, deviceId?: string): string 
 }
 
 /**
- * Verify an RS256-signed JWT and return the decoded payload.
- * Throws if the token is invalid, expired, or revoked.
+ * Verify an RS256-signed JWT signature and expiry and return the decoded payload.
  */
 export function verifyToken(token: string): TokenPayload {
   const payload = jwt.verify(token, getPublicKey(), {
     algorithms: ['RS256'],
   }) as TokenPayload;
 
-  // Check if the token has been revoked
-  if (payload.jti && isRevoked(payload.jti)) {
+  if (payload.jti && revokedTokensFallback.has(payload.jti)) {
     throw new Error('Token has been revoked');
   }
 
@@ -90,15 +101,44 @@ export function verifyToken(token: string): TokenPayload {
 }
 
 /**
- * Revoke a token by adding its JTI to the in-memory revocation set.
+ * Verify an RS256-signed JWT and check Redis revocation status.
  */
-export function revokeToken(jti: string): void {
-  revokedTokens.add(jti);
+export async function verifyTokenWithRevocation(token: string): Promise<TokenPayload> {
+  const payload = verifyToken(token);
+  if (payload.jti && (await isRevoked(payload.jti))) {
+    throw new Error('Token has been revoked');
+  }
+  return payload;
 }
 
 /**
- * Check if a token JTI has been revoked.
+ * Revoke a token by storing its JTI in Redis with TTL.
  */
-export function isRevoked(jti: string): boolean {
-  return revokedTokens.has(jti);
+export async function revokeToken(
+  jti: string,
+  ttlSeconds: number = DEFAULT_REVOCATION_TTL_SECONDS
+): Promise<void> {
+  revokedTokensFallback.add(jti);
+  try {
+    await redisClient.set(`revoked:${jti}`, '1', 'EX', Math.max(1, ttlSeconds));
+  } catch (err) {
+    logger.warn('Failed to store revoked token in Redis, using memory fallback', {
+      error: err instanceof Error ? err.message : 'Unknown error',
+    });
+  }
+}
+
+/**
+ * Check if a token JTI has been revoked in Redis or fallback memory set.
+ */
+export async function isRevoked(jti: string): Promise<boolean> {
+  if (revokedTokensFallback.has(jti)) {
+    return true;
+  }
+  try {
+    const exists = await redisClient.get(`revoked:${jti}`);
+    return exists === '1';
+  } catch {
+    return false;
+  }
 }

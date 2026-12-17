@@ -1,9 +1,31 @@
 import { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { AppError } from '../utils/AppError';
 import { logger } from '../config/logger';
 
-const ADMIN_JWT_SECRET = process.env.ADMIN_JWT_SECRET || 'admin_secret_change_me';
+let cachedDevAdminSecret: string | null = null;
+
+/**
+ * Resolve the admin JWT signing secret.
+ * Requires ADMIN_JWT_SECRET in production; generates a per-process ephemeral secret in development if unset.
+ */
+export function getAdminJwtSecret(): string {
+  const configured = process.env.ADMIN_JWT_SECRET;
+  if (configured && configured.trim().length > 0) {
+    return configured;
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('ADMIN_JWT_SECRET environment variable must be set in production');
+  }
+
+  if (!cachedDevAdminSecret) {
+    cachedDevAdminSecret = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+    logger.warn('ADMIN_JWT_SECRET is not set; using ephemeral development secret');
+  }
+  return cachedDevAdminSecret;
+}
 
 export interface AdminUser {
   id: number;
@@ -82,7 +104,7 @@ export function adminAuth(req: Request, _res: Response, next: NextFunction): voi
     // 2. Verify token using HS256
     let payload: AdminTokenPayload;
     try {
-      payload = jwt.verify(token, ADMIN_JWT_SECRET, {
+      payload = jwt.verify(token, getAdminJwtSecret(), {
         algorithms: ['HS256'],
       }) as unknown as AdminTokenPayload;
     } catch (err) {

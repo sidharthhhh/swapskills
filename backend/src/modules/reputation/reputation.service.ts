@@ -1,5 +1,6 @@
 import { logger } from '../../config/logger';
 import * as reputationModel from './reputation.model';
+import { createNotification } from '../notifications/notifications.service';
 
 /**
  * Trust Score Engine
@@ -91,6 +92,22 @@ export async function applyReputationEvent(
     delta,
     newScore,
   });
+
+  // Notify user of reputation change (best-effort)
+  try {
+    const sign = delta >= 0 ? `+${delta}` : `${delta}`;
+    await createNotification(userId, 'reputation_update', {
+      eventType,
+      delta,
+      newScore,
+      message: `Your trust score changed by ${sign} (${newScore})`,
+    });
+  } catch (err) {
+    logger.warn('Failed to create reputation notification', {
+      userId,
+      error: err instanceof Error ? err.message : 'Unknown error',
+    });
+  }
 
   const result: ReputationResult = {
     userId,

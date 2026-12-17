@@ -4,6 +4,7 @@ import '../../../services/api_service.dart';
 
 /// User profile data model.
 class UserProfile {
+  final String? id;
   final String uid;
   final String username;
   final String? bio;
@@ -15,6 +16,7 @@ class UserProfile {
   final List<UserSkill> learnSkills;
 
   const UserProfile({
+    this.id,
     required this.uid,
     required this.username,
     this.bio,
@@ -28,6 +30,7 @@ class UserProfile {
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     return UserProfile(
+      id: json['id']?.toString(),
       uid: json['uid']?.toString() ?? '',
       username: json['username'] as String? ?? '',
       bio: json['bio'] as String?,
@@ -52,6 +55,7 @@ class UserProfile {
     List<UserSkill>? learnSkills,
   }) {
     return UserProfile(
+      id: id,
       uid: uid,
       username: username,
       bio: bio ?? this.bio,

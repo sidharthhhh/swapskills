@@ -10,6 +10,8 @@ import {
   reportListFilterSchema,
   postListFilterSchema,
   addSkillSchema,
+  createAdminSchema,
+  platformSettingsSchema,
 } from './admin.schema';
 import { AppError } from '../../utils/AppError';
 
@@ -87,7 +89,8 @@ export async function updateUserStatus(req: Request, res: Response, next: NextFu
       userId,
       parsed.data.status,
       parsed.data.reason,
-      adminUser.id
+      adminUser.id,
+      parsed.data.duration
     );
     res.status(200).json({ success: true, data: result });
   } catch (err) {
@@ -283,6 +286,62 @@ export async function getAuditLog(req: Request, res: Response, next: NextFunctio
 
     const result = await adminService.getAuditLog(parsed.data);
     res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// ─── Admin Accounts & Settings ────────────────────────────────────────────────
+
+export async function listAdmins(req: Request, res: Response, next: NextFunction) {
+  try {
+    const admins = await adminService.listAdmins();
+    res.status(200).json({ success: true, data: admins });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createAdmin(req: Request, res: Response, next: NextFunction) {
+  try {
+    const parsed = createAdminSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, 'Invalid request data');
+    }
+
+    const adminUser = (req as any).adminUser;
+    const created = await adminService.createAdmin(
+      parsed.data.username,
+      parsed.data.email,
+      parsed.data.password,
+      parsed.data.role,
+      adminUser.id
+    );
+    res.status(201).json({ success: true, data: created });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getSettings(req: Request, res: Response, next: NextFunction) {
+  try {
+    const settings = await adminService.getSettings();
+    res.status(200).json({ success: true, data: settings });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateSettings(req: Request, res: Response, next: NextFunction) {
+  try {
+    const parsed = platformSettingsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(400, 'Invalid request data');
+    }
+
+    const adminUser = (req as any).adminUser;
+    const settings = await adminService.updateSettings(parsed.data, adminUser.id);
+    res.status(200).json({ success: true, data: settings });
   } catch (err) {
     next(err);
   }

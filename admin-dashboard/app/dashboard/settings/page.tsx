@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Settings, Users, Sliders, Filter, Plus, Trash2, Save } from 'lucide-react';
@@ -92,8 +92,8 @@ export default function SettingsPage() {
       {/* Tab Content */}
       <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
         {activeTab === 'admins' && <AdminAccountsTab token={token} />}
-        {activeTab === 'config' && <PlatformConfigTab />}
-        {activeTab === 'keywords' && <KeywordFilterTab />}
+        {activeTab === 'config' && <PlatformConfigTab token={token} />}
+        {activeTab === 'keywords' && <KeywordFilterTab token={token} />}
       </div>
     </div>
   );
@@ -104,19 +104,36 @@ export default function SettingsPage() {
 function AdminAccountsTab({ token }: { token?: string }) {
   const [showAddForm, setShowAddForm] = useState(false);
   const [newAdmin, setNewAdmin] = useState({ username: '', email: '', password: '', role: 'moderator' });
+  const [formError, setFormError] = useState('');
   const queryClient = useQueryClient();
 
-  const { data: admins, isLoading } = useQuery<AdminUser[]>({
+  const { data: admins = [], isLoading } = useQuery<AdminUser[]>({
     queryKey: ['admin', 'admin-users'],
     queryFn: async () => {
-      const res = await api.get('/api/v1/admin/users', {
+      const res = await api.get('/api/v1/admin/admins', {
         headers: { Authorization: `Bearer ${token}` },
-        params: { page: 1, limit: 50 },
       });
-      // Filter to show only admin_users — for now show all users as placeholder
-      return res.data.data.users ?? [];
+      return res.data.data ?? [];
     },
     enabled: !!token,
+  });
+
+  const createAdminMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.post('/api/v1/admin/admins', newAdmin, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return res.data.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin', 'admin-users'] });
+      setNewAdmin({ username: '', email: '', password: '', role: 'moderator' });
+      setFormError('');
+      setShowAddForm(false);
+    },
+    onError: (err: any) => {
+      setFormError(err.response?.data?.error?.message || 'Failed to create admin user');
+    },
   });
 
   return (
@@ -138,6 +155,9 @@ function AdminAccountsTab({ token }: { token?: string }) {
       {showAddForm && (
         <div className="mb-6 p-4 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900">
           <h3 className="text-sm font-medium text-gray-900 dark:text-white mb-3">New Admin Account</h3>
+          {formError && (
+            <p className="mb-3 text-xs text-red-600 dark:text-red-400">{formError}</p>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <input
               type="text"
@@ -155,7 +175,7 @@ function AdminAccountsTab({ token }: { token?: string }) {
             />
             <input
               type="password"
-              placeholder="Password"
+              placeholder="Password (min 8 chars)"
               value={newAdmin.password}
               onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })}
               className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-sm"
@@ -171,11 +191,15 @@ function AdminAccountsTab({ token }: { token?: string }) {
             </select>
           </div>
           <div className="flex gap-2 mt-3">
-            <button className="px-3 py-1.5 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700">
-              Create
+            <button
+              onClick={() => createAdminMutation.mutate()}
+              disabled={createAdminMutation.isPending}
+              className="px-3 py-1.5 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50"
+            >
+              {createAdminMutation.isPending ? 'Creating...' : 'Create'}
             </button>
             <button
-              onClick={() => setShowAddForm(false)}
+              onClick={() => { setShowAddForm(false); setFormError(''); }}
               className="px-3 py-1.5 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800"
             >
               Cancel
@@ -190,31 +214,43 @@ function AdminAccountsTab({ token }: { token?: string }) {
           <thead>
             <tr className="border-b border-gray-200 dark:border-gray-700">
               <th className="text-left px-4 py-3 font-medium text-gray-500 dark:text-gray-400">Username</th>
+              <th className="text-left px-4 py-3 font-medium text-gray-500 dark:text-gray-400">Email</th>
               <th className="text-left px-4 py-3 font-medium text-gray-500 dark:text-gray-400">Role</th>
-              <th className="text-left px-4 py-3 font-medium text-gray-500 dark:text-gray-400">Status</th>
               <th className="text-left px-4 py-3 font-medium text-gray-500 dark:text-gray-400">Joined</th>
             </tr>
           </thead>
           <tbody>
-            {/* Hardcoded admin list since we don't have a separate admin list endpoint */}
-            <tr className="border-b border-gray-100 dark:border-gray-800">
-              <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">admin</td>
-              <td className="px-4 py-3"><span className="px-2 py-0.5 text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300 rounded-full">super_admin</span></td>
-              <td className="px-4 py-3"><span className="text-green-600">Active</span></td>
-              <td className="px-4 py-3 text-gray-500 dark:text-gray-400">—</td>
-            </tr>
-            <tr className="border-b border-gray-100 dark:border-gray-800">
-              <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">mod_sarah</td>
-              <td className="px-4 py-3"><span className="px-2 py-0.5 text-xs font-medium bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 rounded-full">moderator</span></td>
-              <td className="px-4 py-3"><span className="text-green-600">Active</span></td>
-              <td className="px-4 py-3 text-gray-500 dark:text-gray-400">—</td>
-            </tr>
-            <tr className="border-b border-gray-100 dark:border-gray-800">
-              <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">analyst_mike</td>
-              <td className="px-4 py-3"><span className="px-2 py-0.5 text-xs font-medium bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300 rounded-full">analyst</span></td>
-              <td className="px-4 py-3"><span className="text-green-600">Active</span></td>
-              <td className="px-4 py-3 text-gray-500 dark:text-gray-400">—</td>
-            </tr>
+            {isLoading ? (
+              <tr>
+                <td colSpan={4} className="px-4 py-6 text-center text-gray-400">Loading admins...</td>
+              </tr>
+            ) : admins.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="px-4 py-6 text-center text-gray-400">No admin accounts found.</td>
+              </tr>
+            ) : (
+              admins.map((admin) => (
+                <tr key={admin.id} className="border-b border-gray-100 dark:border-gray-800">
+                  <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">{admin.username}</td>
+                  <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{admin.email}</td>
+                  <td className="px-4 py-3">
+                    <span className={cn(
+                      'px-2 py-0.5 text-xs font-medium rounded-full',
+                      admin.role === 'super_admin'
+                        ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
+                        : admin.role === 'moderator'
+                        ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                        : 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
+                    )}>
+                      {admin.role}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-gray-500 dark:text-gray-400">
+                    {new Date(admin.created_at).toLocaleDateString()}
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
@@ -224,13 +260,48 @@ function AdminAccountsTab({ token }: { token?: string }) {
 
 // ─── Platform Config Tab ─────────────────────────────────────────────────────
 
-function PlatformConfigTab() {
+function PlatformConfigTab({ token }: { token?: string }) {
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [saved, setSaved] = useState(false);
 
+  const { data: serverSettings } = useQuery({
+    queryKey: ['admin', 'settings'],
+    queryFn: async () => {
+      const res = await api.get('/api/v1/admin/settings', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return res.data.data;
+    },
+    enabled: !!token,
+  });
+
+  useEffect(() => {
+    if (serverSettings?.platform_config) {
+      setConfig((prev) => ({
+        ...prev,
+        ...serverSettings.platform_config,
+        penalties: { ...prev.penalties, ...(serverSettings.platform_config.penalties || {}) },
+        gains: { ...prev.gains, ...(serverSettings.platform_config.gains || {}) },
+      }));
+    }
+  }, [serverSettings]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      await api.put(
+        '/api/v1/admin/settings',
+        { config },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+    },
+    onSuccess: () => {
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    },
+  });
+
   const handleSave = () => {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    saveMutation.mutate();
   };
 
   return (
@@ -339,23 +410,64 @@ function PlatformConfigTab() {
 
 // ─── Keyword Filter Tab ──────────────────────────────────────────────────────
 
-function KeywordFilterTab() {
+function KeywordFilterTab({ token }: { token?: string }) {
   const [keywords, setKeywords] = useState<string[]>([
     'spam', 'scam', 'fake', 'hack', 'cheat', 'abuse',
   ]);
   const [newKeyword, setNewKeyword] = useState('');
   const [filterEnabled, setFilterEnabled] = useState(true);
 
+  const { data: serverSettings } = useQuery({
+    queryKey: ['admin', 'settings'],
+    queryFn: async () => {
+      const res = await api.get('/api/v1/admin/settings', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return res.data.data;
+    },
+    enabled: !!token,
+  });
+
+  useEffect(() => {
+    if (serverSettings?.keyword_filter) {
+      if (Array.isArray(serverSettings.keyword_filter.keywords)) {
+        setKeywords(serverSettings.keyword_filter.keywords);
+      }
+      if (typeof serverSettings.keyword_filter.enabled === 'boolean') {
+        setFilterEnabled(serverSettings.keyword_filter.enabled);
+      }
+    }
+  }, [serverSettings]);
+
+  const persistFilter = (nextKeywords: string[], nextEnabled: boolean) => {
+    if (!token) return;
+    api.put(
+      '/api/v1/admin/settings',
+      { keywords: nextKeywords, keywordFilterEnabled: nextEnabled },
+      { headers: { Authorization: `Bearer ${token}` } }
+    ).catch(() => {});
+  };
+
   const addKeyword = () => {
     const kw = newKeyword.trim().toLowerCase();
     if (kw && !keywords.includes(kw)) {
-      setKeywords([...keywords, kw]);
+      const updated = [...keywords, kw];
+      setKeywords(updated);
       setNewKeyword('');
+      persistFilter(updated, filterEnabled);
     }
   };
 
   const removeKeyword = (keyword: string) => {
-    setKeywords(keywords.filter((k) => k !== keyword));
+    const updated = keywords.filter((k) => k !== keyword);
+    setKeywords(updated);
+    persistFilter(updated, filterEnabled);
+  };
+
+  const toggleEnabled = () => {
+    const next = !filterEnabled;
+    setFilterEnabled(next);
+    persistFilter(keywords, next);
   };
 
   return (
@@ -370,7 +482,7 @@ function KeywordFilterTab() {
             {filterEnabled ? 'Enabled' : 'Disabled'}
           </span>
           <div
-            onClick={() => setFilterEnabled(!filterEnabled)}
+            onClick={toggleEnabled}
             className={cn(
               'w-10 h-5 rounded-full transition-colors relative',
               filterEnabled ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'

@@ -1,49 +1,46 @@
 /**
  * Input sanitization utility.
- * Strips HTML tags and escapes special characters to prevent XSS.
+ * Strips dangerous HTML/script markup and control characters without mangling
+ * punctuation or code syntax in JSON APIs.
  */
 
 /**
- * Strip all HTML tags from a string.
+ * Remove script/style blocks and strip HTML tags from a string.
  */
 export function stripHtmlTags(input: string): string {
-  return input.replace(/<[^>]*>/g, '');
+  return input
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+    .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
+    .replace(/<\/?[a-z][^>]*>/gi, '');
 }
 
 /**
- * Escape special HTML characters to their entity equivalents.
+ * Strip ASCII control characters (preserving tabs and newlines).
  */
-export function escapeSpecialChars(input: string): string {
-  const map: Record<string, string> = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#x27;',
-    '/': '&#x2F;',
-  };
-  return input.replace(/[&<>"'/]/g, (char) => map[char]);
+function stripControlChars(input: string): string {
+  return input.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
 }
 
 /**
- * Sanitize input by stripping HTML tags and escaping special characters.
- * Returns the sanitized string.
+ * Sanitize plain-text user input (bios, posts, comments, reports) for JSON storage.
  */
 export function sanitize(input: string): string {
   if (typeof input !== 'string') {
     return '';
   }
-  const stripped = stripHtmlTags(input);
-  return escapeSpecialChars(stripped);
+  return stripControlChars(stripHtmlTags(input)).trim();
 }
 
 /**
- * Sanitize chat messages: strip all HTML tags but preserve text content.
- * Does NOT escape special characters — preserves readable text for chat display.
+ * Sanitize chat messages. Preserves code syntax when contentType is 'code'.
  */
-export function sanitizeChatMessage(input: string): string {
+export function sanitizeChatMessage(input: string, contentType: string = 'text'): string {
   if (typeof input !== 'string') {
     return '';
   }
-  return stripHtmlTags(input).trim();
+  const cleaned = stripControlChars(input);
+  if (contentType === 'code') {
+    return cleaned.trim();
+  }
+  return stripHtmlTags(cleaned).trim();
 }

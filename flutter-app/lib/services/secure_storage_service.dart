@@ -22,19 +22,19 @@ class SecureStorageService {
     if (_memoryCache.containsKey(AppConstants.accessTokenKey)) {
       return _memoryCache[AppConstants.accessTokenKey];
     }
-    final value = platform_storage.read(AppConstants.accessTokenKey);
+    final value = await platform_storage.read(AppConstants.accessTokenKey);
     if (value != null) _memoryCache[AppConstants.accessTokenKey] = value;
     return value;
   }
 
   Future<void> saveAccessToken(String token) async {
     _memoryCache[AppConstants.accessTokenKey] = token;
-    platform_storage.write(AppConstants.accessTokenKey, token);
+    await platform_storage.write(AppConstants.accessTokenKey, token);
   }
 
   Future<void> deleteAccessToken() async {
     _memoryCache.remove(AppConstants.accessTokenKey);
-    platform_storage.delete(AppConstants.accessTokenKey);
+    await platform_storage.delete(AppConstants.accessTokenKey);
   }
 
   // --- Refresh Token ---
@@ -43,31 +43,31 @@ class SecureStorageService {
     if (_memoryCache.containsKey(AppConstants.refreshTokenKey)) {
       return _memoryCache[AppConstants.refreshTokenKey];
     }
-    final value = platform_storage.read(AppConstants.refreshTokenKey);
+    final value = await platform_storage.read(AppConstants.refreshTokenKey);
     if (value != null) _memoryCache[AppConstants.refreshTokenKey] = value;
     return value;
   }
 
   Future<void> saveRefreshToken(String token) async {
     _memoryCache[AppConstants.refreshTokenKey] = token;
-    platform_storage.write(AppConstants.refreshTokenKey, token);
+    await platform_storage.write(AppConstants.refreshTokenKey, token);
   }
 
   Future<void> deleteRefreshToken() async {
     _memoryCache.remove(AppConstants.refreshTokenKey);
-    platform_storage.delete(AppConstants.refreshTokenKey);
+    await platform_storage.delete(AppConstants.refreshTokenKey);
   }
 
   // --- Utility ---
 
   Future<void> clearTokens() async {
     _memoryCache.clear();
-    platform_storage.delete(AppConstants.accessTokenKey);
-    platform_storage.delete(AppConstants.refreshTokenKey);
+    await platform_storage.delete(AppConstants.accessTokenKey);
+    await platform_storage.delete(AppConstants.refreshTokenKey);
   }
 
   Future<void> clearAll() async {
     _memoryCache.clear();
-    platform_storage.deleteAll();
+    await platform_storage.deleteAll();
   }
 }

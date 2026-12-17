@@ -9,7 +9,7 @@ export default defineConfig({
     path: "prisma/migrations",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
-    directUrl: process.env["DIRECT_URL"],
+    // Prisma CLI (db push / migrate) requires the direct non-pooler connection when using Neon/PgBouncer
+    url: process.env["DIRECT_URL"] || process.env["DATABASE_URL"],
   },
 });

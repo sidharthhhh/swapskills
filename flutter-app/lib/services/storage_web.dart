@@ -2,18 +2,18 @@
 import 'dart:html' as html;
 
 /// Web implementation using localStorage.
-String? read(String key) {
+Future<String?> read(String key) async {
   return html.window.localStorage[key];
 }
 
-void write(String key, String value) {
+Future<void> write(String key, String value) async {
   html.window.localStorage[key] = value;
 }
 
-void delete(String key) {
+Future<void> delete(String key) async {
   html.window.localStorage.remove(key);
 }
 
-void deleteAll() {
+Future<void> deleteAll() async {
   html.window.localStorage.clear();
 }

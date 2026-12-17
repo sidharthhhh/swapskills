@@ -28,7 +28,9 @@ class Session {
       matchId: json['matchId']?.toString() ?? '',
       partnerUsername: json['partnerUsername'] as String? ?? '',
       scheduledAt: json['scheduledAt'] as String? ?? '',
-      duration: (json['duration'] as num?)?.toInt() ?? 60,
+      duration: (json['durationMin'] as num?)?.toInt() ??
+          (json['duration'] as num?)?.toInt() ??
+          60,
       status: json['status'] as String? ?? 'scheduled',
       createdAt: json['createdAt'] as String? ?? '',
     );
@@ -116,15 +118,17 @@ class SessionsNotifier extends AsyncNotifier<List<Session>> {
     required String matchId,
     required String scheduledAt,
     required int duration,
+    String? skillId,
   }) async {
     final api = ref.read(apiServiceProvider);
     try {
       final response = await api.dio.post(
         '/api/v1/sessions',
         data: {
-          'matchId': matchId,
+          'matchId': int.tryParse(matchId) ?? matchId,
+          if (skillId != null) 'skillId': int.tryParse(skillId) ?? skillId,
           'scheduledAt': scheduledAt,
-          'duration': duration,
+          'durationMin': duration,
         },
       );
       if (response.statusCode == 200 || response.statusCode == 201) {

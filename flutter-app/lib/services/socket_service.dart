@@ -17,11 +17,13 @@ class SocketService {
   final Ref _ref;
   io.Socket? _socket;
   bool _isConnected = false;
+  String? _pendingRoomId;
 
   /// Callbacks for incoming events.
   void Function(Map<String, dynamic>)? onNewMessage;
   void Function(Map<String, dynamic>)? onTyping;
   void Function(Map<String, dynamic>)? onReadReceipt;
+  void Function(Map<String, dynamic>)? onReactionUpdated;
   void Function(Map<String, dynamic>)? onError;
 
   SocketService(this._ref);
@@ -30,11 +32,7 @@ class SocketService {
   bool get isConnected => _isConnected;
 
   /// Connect to the Socket.IO /chat namespace with JWT auth.
-  /// On web, socket connections are unreliable — skip connection.
   Future<void> connect() async {
-    // Skip socket connection on web — use REST API fallback instead
-    if (kIsWeb) return;
-
     if (_socket != null && _isConnected) return;
 
     final storage = _ref.read(secureStorageServiceProvider);
@@ -45,7 +43,7 @@ class SocketService {
     _socket = io.io(
       '${AppConstants.apiBaseUrl}${AppConstants.socketChatNamespace}',
       io.OptionBuilder()
-          .setTransports(['websocket'])
+          .setTransports(kIsWeb ? ['polling', 'websocket'] : ['websocket'])
           .setAuth({'token': token})
           .enableAutoConnect()
           .enableReconnection()
@@ -57,6 +55,11 @@ class SocketService {
 
     _socket!.onConnect((_) {
       _isConnected = true;
+      if (_pendingRoomId != null) {
+        _socket?.emit('join_room', {
+          'roomId': int.tryParse(_pendingRoomId!) ?? _pendingRoomId,
+        });
+      }
     });
 
     _socket!.onDisconnect((_) {
@@ -92,6 +95,14 @@ class SocketService {
       }
     });
 
+    _socket!.on('reaction_updated', (data) {
+      if (data is Map<String, dynamic>) {
+        onReactionUpdated?.call(data);
+      } else if (data is Map) {
+        onReactionUpdated?.call(Map<String, dynamic>.from(data));
+      }
+    });
+
     _socket!.on('error', (data) {
       if (data is Map<String, dynamic>) {
         onError?.call(data);
@@ -111,11 +122,15 @@ class SocketService {
     _socket?.dispose();
     _socket = null;
     _isConnected = false;
+    _pendingRoomId = null;
   }
 
-  /// Join a specific chat room.
+  /// Join a specific chat room (or queue until connected).
   void joinRoom(String roomId) {
-    _socket?.emit('join_room', {'roomId': roomId});
+    _pendingRoomId = roomId;
+    if (_socket != null && _isConnected) {
+      _socket!.emit('join_room', {'roomId': int.tryParse(roomId) ?? roomId});
+    }
   }
 
   /// Send a message to a chat room.
@@ -130,12 +145,12 @@ class SocketService {
     int? fileSize,
   ]) {
     final data = <String, dynamic>{
-      'roomId': roomId,
+      'roomId': int.tryParse(roomId) ?? roomId,
       'content': content,
       'contentType': contentType,
     };
     if (language != null) data['language'] = language;
-    if (replyToId != null) data['replyToId'] = replyToId;
+    if (replyToId != null) data['replyToId'] = int.tryParse(replyToId) ?? replyToId;
     if (fileUrl != null) data['fileUrl'] = fileUrl;
     if (fileName != null) data['fileName'] = fileName;
     if (fileSize != null) data['fileSize'] = fileSize;
@@ -145,11 +160,11 @@ class SocketService {
 
   /// Send a typing indicator to a chat room.
   void sendTyping(String roomId) {
-    _socket?.emit('typing', {'roomId': roomId});
+    _socket?.emit('typing', {'roomId': int.tryParse(roomId) ?? roomId});
   }
 
   /// Send a read receipt for a chat room.
   void sendRead(String roomId) {
-    _socket?.emit('read', {'roomId': roomId});
+    _socket?.emit('read', {'roomId': int.tryParse(roomId) ?? roomId});
   }
 }

@@ -28,8 +28,13 @@ declare module '@auth/core/jwt' {
   }
 }
 
+const authSecret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+if (!authSecret && process.env.NODE_ENV === 'production') {
+  throw new Error('AUTH_SECRET or NEXTAUTH_SECRET must be set in production');
+}
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
-  secret: process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET || 'swapskills-admin-secret-dev-only',
+  secret: authSecret || 'swapskills-admin-secret-dev-only',
   providers: [
     Credentials({
       name: 'credentials',
@@ -52,7 +57,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
           return {
             id: String(admin.id),
-            name: admin.name,
+            name: admin.username ?? admin.name ?? 'Admin',
             role: admin.role,
             accessToken: token,
           };

@@ -10,15 +10,19 @@ import routes from './routes';
 
 const app = express();
 
+// Trust reverse proxy headers when deployed behind Nginx/Docker
+app.set('trust proxy', 1);
+
 // Security headers: CSP, HSTS, X-Frame-Options
 app.use(
   helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
         styleSrc: ["'self'"],
-        imgSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
         connectSrc: ["'self'"],
         fontSrc: ["'self'"],
         objectSrc: ["'none'"],
@@ -64,9 +68,6 @@ app.use(requestLogger);
 
 // API routes
 app.use('/api', routes);
-
-// Serve uploaded files
-app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
 // Error handler (must be last)
 app.use(errorHandler);

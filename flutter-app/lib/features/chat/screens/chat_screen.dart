@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/chat_provider.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../../core/constants.dart';
 import '../../../services/api_service.dart';
 import '../../../services/socket_service.dart';
 import 'package:swipe_to/swipe_to.dart';
@@ -147,9 +148,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 return GestureDetector(
                   onTap: () {
                     Navigator.pop(context);
+                    final authState = ref.read(authProvider).valueOrNull;
+                    final currentUsername =
+                        authState is AuthAuthenticated ? authState.username : '';
                     ref
                         .read(chatMessagesProvider(widget.roomId).notifier)
-                        .addReaction(message.id, emoji);
+                        .toggleReaction(message, emoji, currentUsername);
                   },
                   child: Text(emoji, style: const TextStyle(fontSize: 28)),
                 );
@@ -439,13 +443,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             onRightSwipe: (details) => _startReply(message),
             child: _MessageBubble(
               message: message,
-              isMe: _isCurrentUser(message.senderId),
+              isMe: _isCurrentUser(message),
               roomId: widget.roomId,
               onReactionTap: (emoji) {
-                // Toggle reaction: if user already reacted, remove; otherwise add
+                final authState = ref.read(authProvider).valueOrNull;
+                final currentUsername =
+                    authState is AuthAuthenticated ? authState.username : '';
                 ref
                     .read(chatMessagesProvider(widget.roomId).notifier)
-                    .addReaction(message.id, emoji);
+                    .toggleReaction(message, emoji, currentUsername);
               },
             ),
           ),
@@ -454,10 +460,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  bool _isCurrentUser(String senderId) {
+  bool _isCurrentUser(ChatMessage message) {
     final authState = ref.read(authProvider).valueOrNull;
     if (authState is AuthAuthenticated) {
-      return authState.userId == senderId;
+      if (authState.userId.isNotEmpty && authState.userId == message.senderId) {
+        return true;
+      }
+      if (authState.username.isNotEmpty &&
+          authState.username == message.senderUsername) {
+        return true;
+      }
     }
     return false;
   }
@@ -874,10 +886,13 @@ class _MessageBubble extends StatelessWidget {
   Widget _buildImageContent(BuildContext context) {
     final theme = Theme.of(context);
     if (message.fileUrl != null && message.fileUrl!.isNotEmpty) {
+      final String fileUrl = message.fileUrl!.startsWith('/')
+          ? '${AppConstants.apiBaseUrl}${message.fileUrl}'
+          : message.fileUrl!;
       return ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.network(
-          message.fileUrl!,
+          fileUrl,
           width: 200,
           height: 200,
           fit: BoxFit.cover,
@@ -902,46 +917,60 @@ class _MessageBubble extends StatelessWidget {
         ? _formatFileSize(message.fileSize!)
         : 'Unknown size';
 
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: theme.brightness == Brightness.dark
-            ? Colors.grey.shade800
-            : Colors.grey.shade200,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.insert_drive_file,
-            color: theme.colorScheme.primary,
-            size: 32,
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  fileName,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  fileSize,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () async {
+        final rawUrl = message.fileUrl;
+        if (rawUrl == null || rawUrl.isEmpty) return;
+        final resolvedUrl = rawUrl.startsWith('http')
+            ? rawUrl
+            : '${AppConstants.apiBaseUrl}$rawUrl';
+        final uri = Uri.tryParse(resolvedUrl);
+        if (uri != null && await canLaunchUrl(uri)) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: theme.brightness == Brightness.dark
+              ? Colors.grey.shade800
+              : Colors.grey.shade200,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.insert_drive_file,
+              color: theme.colorScheme.primary,
+              size: 32,
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    fileName,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    fileSize,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

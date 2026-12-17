@@ -9,6 +9,7 @@ import MatchFunnelChart from '@/components/charts/MatchFunnelChart';
 import { cn } from '@/lib/utils';
 
 interface OverviewStats {
+  dau: number;
   totalUsers: number;
   newUsersThisWeek: number;
   activeMatches: number;
@@ -16,6 +17,8 @@ interface OverviewStats {
   completedExchanges: number;
   completedToday: number;
   openReports: number;
+  dauSeries: DauDataPoint[];
+  matchFunnel: MatchFunnelData;
 }
 
 interface DauDataPoint {
@@ -88,13 +91,20 @@ export default function DashboardOverviewPage() {
       });
       const d = res.data.data;
       return {
+        dau: d.dau ?? 0,
         totalUsers: d.total_users ?? 0,
-        newUsersThisWeek: 0,
+        newUsersThisWeek: d.new_users_this_week ?? 0,
         activeMatches: d.active_matches ?? 0,
-        newMatchesToday: 0,
+        newMatchesToday: d.new_matches_today ?? 0,
         completedExchanges: d.completed_exchanges ?? 0,
-        completedToday: 0,
+        completedToday: d.completed_today ?? 0,
         openReports: d.open_reports ?? 0,
+        dauSeries: d.dau_series ?? [],
+        matchFunnel: d.match_funnel ?? {
+          requests: 0,
+          accepted: d.active_matches ?? 0,
+          completed: d.completed_exchanges ?? 0,
+        },
       };
     },
     enabled: !!token,
@@ -102,21 +112,22 @@ export default function DashboardOverviewPage() {
   });
 
   const { data: dauData, isLoading: dauLoading } = useQuery<DauDataPoint[]>({
-    queryKey: ['admin', 'dau'],
+    queryKey: ['admin', 'dau', stats?.dauSeries],
     queryFn: async () => {
-      // DAU endpoint doesn't exist separately — use stats dau value as today's point
-      return [{ date: new Date().toISOString().split('T')[0], count: stats?.totalUsers ?? 0 }];
+      if (stats?.dauSeries && stats.dauSeries.length > 0) {
+        return stats.dauSeries;
+      }
+      return [{ date: new Date().toISOString().split('T')[0], count: stats?.dau ?? 0 }];
     },
     enabled: !!token && !!stats,
     refetchInterval: 60000,
   });
 
   const { data: funnelData, isLoading: funnelLoading } = useQuery<MatchFunnelData>({
-    queryKey: ['admin', 'match-funnel'],
+    queryKey: ['admin', 'match-funnel', stats?.matchFunnel],
     queryFn: async () => {
-      // Derive from stats
-      return {
-        requests: (stats?.activeMatches ?? 0) + (stats?.completedExchanges ?? 0),
+      return stats?.matchFunnel ?? {
+        requests: 0,
         accepted: stats?.activeMatches ?? 0,
         completed: stats?.completedExchanges ?? 0,
       };

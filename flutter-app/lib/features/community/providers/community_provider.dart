@@ -109,15 +109,28 @@ class PostComment {
     final repliesJson = json['replies'] as List<dynamic>? ?? [];
     return PostComment(
       id: json['id']?.toString() ?? '',
-      postId: json['postId']?.toString() ?? '',
-      userId: json['userId']?.toString() ?? '',
-      username: json['username'] as String? ?? '',
+      postId: json['postId']?.toString() ?? json['post_id']?.toString() ?? '',
+      userId: json['userId']?.toString() ?? json['author_id']?.toString() ?? '',
+      username: json['username'] as String? ?? json['author_username'] as String? ?? '',
       content: json['content'] as String? ?? '',
-      parentId: json['parentId']?.toString(),
+      parentId: json['parentId']?.toString() ?? json['parent_id']?.toString(),
       replies: repliesJson
           .map((e) => PostComment.fromJson(e as Map<String, dynamic>))
           .toList(),
-      createdAt: json['createdAt'] as String? ?? '',
+      createdAt: json['createdAt'] as String? ?? json['created_at'] as String? ?? '',
+    );
+  }
+
+  PostComment copyWith({List<PostComment>? replies}) {
+    return PostComment(
+      id: id,
+      postId: postId,
+      userId: userId,
+      username: username,
+      content: content,
+      parentId: parentId,
+      replies: replies ?? this.replies,
+      createdAt: createdAt,
     );
   }
 }
@@ -213,14 +226,17 @@ class CommunityPostsNotifier
       final response =
           await api.dio.post('/api/v1/community/posts/$postId/upvote');
       if (response.statusCode == 200 || response.statusCode == 201) {
-        // Optimistically update the local state.
+        final respData = response.data is Map ? response.data['data'] : null;
+        final serverUpvoted = respData is Map ? respData['upvoted'] as bool? : null;
+        final serverUpvotes = respData is Map ? (respData['upvotes'] as num?)?.toInt() : null;
+
         final currentPosts = state.valueOrNull ?? [];
         state = AsyncValue.data(
           currentPosts.map((post) {
             if (post.id == postId) {
               return post.copyWith(
-                upvoteCount: post.upvoteCount + (post.hasUpvoted ? -1 : 1),
-                hasUpvoted: !post.hasUpvoted,
+                upvoteCount: serverUpvotes ?? (post.upvoteCount + (post.hasUpvoted ? -1 : 1)),
+                hasUpvoted: serverUpvoted ?? !post.hasUpvoted,
               );
             }
             return post;
@@ -276,8 +292,22 @@ class PostCommentsNotifier
           await api.dio.get('/api/v1/community/posts/$postId/comments');
       if (response.statusCode == 200 && response.data['success'] == true) {
         final List<dynamic> data = response.data['data'] as List<dynamic>;
-        return data
+        final flat = data
             .map((e) => PostComment.fromJson(e as Map<String, dynamic>))
+            .toList();
+
+        // Group child comments under their parent for 1-level nested display
+        final repliesByParent = <String, List<PostComment>>{};
+        final topLevel = <PostComment>[];
+        for (final comment in flat) {
+          if (comment.parentId != null && comment.parentId!.isNotEmpty) {
+            repliesByParent.putIfAbsent(comment.parentId!, () => []).add(comment);
+          } else {
+            topLevel.add(comment);
+          }
+        }
+        return topLevel
+            .map((c) => c.copyWith(replies: [...c.replies, ...(repliesByParent[c.id] ?? [])]))
             .toList();
       }
     } on DioException catch (_) {

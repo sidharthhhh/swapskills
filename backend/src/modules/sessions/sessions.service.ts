@@ -1,5 +1,6 @@
 import * as sessionsModel from './sessions.model';
 import { applyReputationEvent } from '../reputation/reputation.service';
+import { createNotification } from '../notifications/notifications.service';
 import { logger } from '../../config/logger';
 import { AppError } from '../../utils/AppError';
 
@@ -18,7 +19,7 @@ import { AppError } from '../../utils/AppError';
 export async function scheduleSession(
   userId: number,
   matchId: number,
-  skillId: number,
+  skillId: number | undefined,
   scheduledAt: string,
   durationMin: number
 ) {
@@ -30,14 +31,18 @@ export async function scheduleSession(
 
   // Determine teacher and learner based on who is scheduling
   // The scheduler is the learner; the other participant is the teacher
-  const teacherId = match.user_a_id === userId ? match.user_b_id : match.user_a_id;
+  const isUserA = match.user_a_id === userId;
+  const teacherId = isUserA ? match.user_b_id : match.user_a_id;
   const learnerId = userId;
+  const resolvedSkillId = skillId ?? (isUserA ? match.skill_b_teaches_a : match.skill_a_teaches_b);
+  const partnerUsername = isUserA ? match.user_b_username : match.user_a_username;
+  const schedulerUsername = isUserA ? match.user_a_username : match.user_b_username;
 
   const result = await sessionsModel.createSession(
     matchId,
     teacherId,
     learnerId,
-    skillId,
+    resolvedSkillId,
     scheduledAt,
     durationMin
   );
@@ -47,23 +52,65 @@ export async function scheduleSession(
     matchId,
     teacherId,
     learnerId,
-    skillId,
+    skillId: resolvedSkillId,
     scheduledAt,
   });
+
+  try {
+    await createNotification(teacherId, 'session_reminder', {
+      sessionId: result.insertId,
+      matchId,
+      scheduledAt,
+      message: `${schedulerUsername} scheduled a skill session with you`,
+    });
+  } catch (err) {
+    logger.warn('Failed to create session notification', {
+      teacherId,
+      error: err instanceof Error ? err.message : 'Unknown error',
+    });
+  }
 
   return {
     id: result.insertId,
     matchId,
     teacherId,
     learnerId,
-    skillId,
+    partnerUsername,
+    skillId: resolvedSkillId,
     scheduledAt,
     durationMin,
     status: 'scheduled',
   };
 }
 
-// ─── Get Sessions by Match ───────────────────────────────────────────────────
+// ─── Get Sessions ────────────────────────────────────────────────────────────
+
+function mapSessionRow(s: sessionsModel.SessionRow, userId: number) {
+  const partnerUsername = s.teacher_id === userId
+    ? (s.learner_username || '')
+    : (s.teacher_username || '');
+
+  return {
+    id: s.id,
+    matchId: s.match_id,
+    teacherId: s.teacher_id,
+    learnerId: s.learner_id,
+    partnerUsername,
+    skillId: s.skill_id,
+    scheduledAt: s.scheduled_at,
+    durationMin: s.duration_min,
+    status: s.status,
+    createdAt: s.created_at,
+  };
+}
+
+/**
+ * Get all sessions for the authenticated user across all matches.
+ */
+export async function getUserSessions(userId: number) {
+  const sessions = await sessionsModel.getSessionsByUserId(userId);
+  return sessions.map((s) => mapSessionRow(s, userId));
+}
 
 /**
  * Get all sessions for a match.
@@ -77,18 +124,7 @@ export async function getSessionsByMatch(userId: number, matchId: number) {
   }
 
   const sessions = await sessionsModel.getSessionsByMatchId(matchId);
-
-  return sessions.map((s) => ({
-    id: s.id,
-    matchId: s.match_id,
-    teacherId: s.teacher_id,
-    learnerId: s.learner_id,
-    skillId: s.skill_id,
-    scheduledAt: s.scheduled_at,
-    durationMin: s.duration_min,
-    status: s.status,
-    createdAt: s.created_at,
-  }));
+  return sessions.map((s) => mapSessionRow(s, userId));
 }
 
 // ─── Update Session Status ───────────────────────────────────────────────────

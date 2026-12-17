@@ -10,17 +10,30 @@ import type { CreateSessionInput, UpdateSessionStatusInput, CreateSessionNoteInp
 export async function scheduleSession(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const userId = (req as any).user.id;
-    const { matchId, skillId, scheduledAt, durationMin } = req.body as CreateSessionInput;
+    const { matchId, skillId, scheduledAt, durationMin, duration } = req.body as CreateSessionInput;
+    const resolvedDuration = durationMin ?? duration ?? 60;
 
     const result = await sessionsService.scheduleSession(
       userId,
       matchId,
       skillId,
       scheduledAt,
-      durationMin
+      resolvedDuration
     );
 
     res.status(201).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// GET / — list all sessions for authenticated user
+export async function getUserSessions(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const userId = (req as any).user.id;
+    const sessions = await sessionsService.getUserSessions(userId);
+
+    res.status(200).json({ success: true, data: sessions });
   } catch (err) {
     next(err);
   }

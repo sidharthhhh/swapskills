@@ -152,17 +152,17 @@ export async function addLearnSkill(userId: number, skillId: number) {
 }
 
 export async function removeTeachSkill(userId: number, skillId: number) {
-  await prisma.userTeachSkill.deleteMany({
+  const result = await prisma.userTeachSkill.deleteMany({
     where: { user_id: userId, skill_id: skillId }
   });
-  return { affectedRows: 1 };
+  return { affectedRows: result.count };
 }
 
 export async function removeLearnSkill(userId: number, skillId: number) {
-  await prisma.userLearnSkill.deleteMany({
+  const result = await prisma.userLearnSkill.deleteMany({
     where: { user_id: userId, skill_id: skillId }
   });
-  return { affectedRows: 1 };
+  return { affectedRows: result.count };
 }
 
 export async function skillExists(skillId: number): Promise<boolean> {
@@ -176,26 +176,27 @@ export async function getSkillGap(userId: number): Promise<UserSkillRow[]> {
     include: { skill: true }
   });
 
-  const missingSkills: UserSkillRow[] = [];
+  if (learnSkills.length === 0) return [];
 
-  for (const ls of learnSkills) {
-    const isTaught = await prisma.userTeachSkill.findFirst({
-      where: {
-        skill_id: ls.skill_id,
-        user_id: { not: userId }
-      }
-    });
+  const learnSkillIds = learnSkills.map((ls: any) => ls.skill_id);
+  const availableTeachers = await prisma.userTeachSkill.findMany({
+    where: {
+      skill_id: { in: learnSkillIds },
+      user_id: { not: userId }
+    },
+    select: { skill_id: true },
+    distinct: ['skill_id']
+  });
 
-    if (!isTaught) {
-      missingSkills.push({
-        skill_id: ls.skill_id,
-        skill_name: ls.skill.name,
-        category: ls.skill.category
-      });
-    }
-  }
+  const taughtSkillIds = new Set(availableTeachers.map((t: any) => t.skill_id));
 
-  return missingSkills;
+  return learnSkills
+    .filter((ls: any) => !taughtSkillIds.has(ls.skill_id))
+    .map((ls: any) => ({
+      skill_id: ls.skill_id,
+      skill_name: ls.skill.name,
+      category: ls.skill.category
+    }));
 }
 
 // ─── Block Queries ───────────────────────────────────────────────────────────
@@ -213,10 +214,10 @@ export async function blockUser(blockerId: number, blockedId: number) {
 }
 
 export async function unblockUser(blockerId: number, blockedId: number) {
-  await prisma.block.deleteMany({
+  const result = await prisma.block.deleteMany({
     where: { blocker_id: blockerId, blocked_id: blockedId }
   });
-  return { affectedRows: 1 };
+  return { affectedRows: result.count };
 }
 
 export async function isBlocked(blockerId: number, blockedId: number): Promise<boolean> {

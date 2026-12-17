@@ -1,13 +1,12 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
-import { ResultSetHeader } from 'mysql2/promise';
 import * as adminModel from './admin.model';
-// import { redisClient } from '../../config/redis';
+import { getAdminJwtSecret } from '../../middlewares/adminAuth';
+import { applyReputationEvent } from '../reputation/reputation.service';
 import prisma from '../../config/prisma';
 import { AppError } from '../../utils/AppError';
 import { logger } from '../../config/logger';
 
-const ADMIN_JWT_SECRET = process.env.ADMIN_JWT_SECRET || 'admin_secret_change_me';
 const ADMIN_JWT_EXPIRES_IN = '8h';
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
@@ -25,7 +24,7 @@ export async function loginAdmin(username: string, password: string) {
 
   const token = jwt.sign(
     { sub: admin.id, username: admin.username, role: admin.role },
-    ADMIN_JWT_SECRET,
+    getAdminJwtSecret(),
     { algorithm: 'HS256', expiresIn: ADMIN_JWT_EXPIRES_IN }
   );
 
@@ -68,20 +67,26 @@ export async function updateUserStatus(
   userId: number,
   status: string,
   reason: string,
-  adminId: number
+  adminId: number,
+  duration?: number
 ) {
   const user = await adminModel.getUserById(userId);
   if (!user) {
     throw new AppError(404, 'User not found');
   }
 
-  const result = await adminModel.updateUserStatus(userId, status, reason);
+  const result = await adminModel.updateUserStatus(userId, status, reason, duration);
+
+  if (status === 'suspended') {
+    await applyReputationEvent(userId, 'suspended', reason);
+  }
 
   // Record audit log
   await adminModel.recordAuditLog(adminId, `user_status_${status}`, 'user', userId, {
     previous_status: user.status,
     new_status: status,
     reason,
+    ...(duration ? { duration_days: duration } : {}),
   });
 
   logger.info('Admin updated user status', { adminId, userId, status, reason });
@@ -132,14 +137,29 @@ export async function resolveReport(
 
   await adminModel.resolveReport(reportId, resolution, adminId, notes);
 
-  // If resolution is suspend_user, suspend the reported target (if target_type is user)
-  if (resolution === 'suspend_user' && report.target_type === 'user') {
-    await adminModel.updateUserStatus(report.target_id, 'suspended', `Suspended via report #${reportId}`);
+  // Determine affected target user for moderation actions
+  let affectedUserId: number | null = null;
+  if (report.target_type === 'user') {
+    affectedUserId = report.target_id;
+  } else if (report.target_type === 'post') {
+    const post = await adminModel.getPostById(report.target_id);
+    if (post) affectedUserId = post.author_id;
+    if (resolution === 'remove_content' || resolution === 'suspend_user') {
+      await adminModel.removePost(report.target_id);
+    }
+  } else if (report.target_type === 'comment') {
+    const comment = await adminModel.getCommentById(report.target_id);
+    if (comment) affectedUserId = comment.author_id;
+    if (resolution === 'remove_content' || resolution === 'suspend_user') {
+      await adminModel.removeComment(report.target_id);
+    }
   }
 
-  // If resolution is remove_content and target is a post, remove it
-  if (resolution === 'remove_content' && report.target_type === 'post') {
-    await adminModel.removePost(report.target_id);
+  if (resolution === 'suspend_user' && affectedUserId) {
+    await adminModel.updateUserStatus(affectedUserId, 'suspended', `Suspended via report #${reportId}`);
+    await applyReputationEvent(affectedUserId, 'suspended', `Suspended via report #${reportId}`);
+  } else if (resolution === 'remove_content' && affectedUserId) {
+    await applyReputationEvent(affectedUserId, 'report_resolved', `Content removed via report #${reportId}`);
   }
 
   // Record audit log
@@ -173,6 +193,15 @@ export async function addSkill(name: string, category: string, adminId: number) 
   // Insert into skills table
   const newSkill = await prisma.skill.create({
     data: { name, category }
+  });
+
+  // Also create the corresponding community hub if one doesn't exist
+  await prisma.community.create({
+    data: {
+      skill_id: newSkill.id,
+      name: `${newSkill.name} Hub`,
+      description: `Discuss, share resources, and ask questions about ${newSkill.name}.`,
+    },
   });
 
   // Record audit log
@@ -224,4 +253,57 @@ export async function getReputationOutliers() {
 
 export async function getAuditLog(filters: adminModel.AuditLogFilters) {
   return adminModel.getAuditLog(filters);
+}
+
+// ─── Admin Accounts & Settings ────────────────────────────────────────────────
+
+export async function listAdmins() {
+  return adminModel.listAdminUsers();
+}
+
+export async function createAdmin(
+  username: string,
+  email: string,
+  password: string,
+  role: string,
+  creatorAdminId: number
+) {
+  const passwordHash = await bcrypt.hash(password, 12);
+  try {
+    const created = await adminModel.createAdminUser(username, email, passwordHash, role);
+    await adminModel.recordAuditLog(creatorAdminId, 'admin_created', 'admin_user', created.id, {
+      username,
+      role,
+    });
+    return created;
+  } catch (err: any) {
+    if (err.code === 'P2002') {
+      throw new AppError(409, 'Admin username or email already exists');
+    }
+    throw err;
+  }
+}
+
+export async function getSettings() {
+  return adminModel.getPlatformSettings();
+}
+
+export async function updateSettings(
+  payload: { config?: Record<string, any>; keywords?: string[]; keywordFilterEnabled?: boolean },
+  adminId: number
+) {
+  if (payload.config !== undefined) {
+    await adminModel.upsertPlatformSetting('platform_config', payload.config);
+  }
+  if (payload.keywords !== undefined || payload.keywordFilterEnabled !== undefined) {
+    const existing = await adminModel.getPlatformSettings();
+    const currentFilter = existing.keyword_filter || {};
+    await adminModel.upsertPlatformSetting('keyword_filter', {
+      keywords: payload.keywords ?? currentFilter.keywords ?? [],
+      enabled: payload.keywordFilterEnabled ?? currentFilter.enabled ?? true,
+    });
+  }
+
+  await adminModel.recordAuditLog(adminId, 'settings_updated', 'platform_config', 0, payload);
+  return adminModel.getPlatformSettings();
 }

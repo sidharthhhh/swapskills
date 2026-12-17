@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import { generateUsername } from '../../utils/generateUsername';
 import { generateUserId } from '../../utils/generateUserId';
-import { generateAccessToken, generateRefreshToken, verifyToken } from '../../utils/tokenService';
+import { generateAccessToken, generateRefreshToken, verifyToken, revokeToken } from '../../utils/tokenService';
 import { AppError } from '../../utils/AppError';
 import { logger } from '../../config/logger';
 import * as authModel from './auth.model';
@@ -33,14 +33,16 @@ function hashToken(token: string): string {
 }
 
 /**
- * Add an access token's JTI to the Redis revocation list.
+ * Add an access token's JTI to the Redis revocation list for its remaining TTL.
  */
 async function revokeAccessToken(token: string): Promise<void> {
+  if (!token) return;
   try {
     const payload = verifyToken(token);
     if (payload.jti) {
-      // Redis token revocation logic removed
-      // await redisClient.set(`revoked:${payload.jti}`, '1', 'EX', ACCESS_TOKEN_REVOCATION_TTL);
+      const nowSec = Math.floor(Date.now() / 1000);
+      const ttl = payload.exp ? Math.max(1, payload.exp - nowSec) : ACCESS_TOKEN_REVOCATION_TTL;
+      await revokeToken(payload.jti, ttl);
     }
   } catch {
     // Token may already be expired — that's fine, no need to revoke
@@ -50,7 +52,7 @@ async function revokeAccessToken(token: string): Promise<void> {
 // ─── Service Functions ───────────────────────────────────────────────────────
 
 export interface RegisterResult {
-  user: { uid: string; username: string };
+  user: { id: number; uid: string; username: string };
   accessToken: string;
   refreshToken: string;
   recoveryKey: string;
@@ -88,7 +90,7 @@ export async function register(password: string): Promise<RegisterResult> {
   logger.info('User registered', { uid, username });
 
   return {
-    user: { uid, username },
+    user: { id: userId, uid, username },
     accessToken,
     refreshToken,
     recoveryKey: recoveryKey.plaintext,
@@ -96,7 +98,7 @@ export async function register(password: string): Promise<RegisterResult> {
 }
 
 export interface LoginResult {
-  user: { uid: string; username: string };
+  user: { id: number; uid: string; username: string };
   accessToken: string;
   refreshToken: string;
 }
@@ -131,7 +133,7 @@ export async function login(username: string, password: string): Promise<LoginRe
   logger.info('User logged in', { uid: user.uid });
 
   return {
-    user: { uid: user.uid, username: user.username },
+    user: { id: user.id, uid: user.uid, username: user.username },
     accessToken,
     refreshToken,
   };
@@ -179,6 +181,13 @@ export async function refresh(oldRefreshToken: string): Promise<RefreshResult> {
     throw new AppError(401, 'Refresh token expired');
   }
 
+  // Ensure account is still active before issuing fresh tokens
+  const user = await authModel.findUserById(storedToken.user_id);
+  if (!user || user.status === 'banned' || user.status === 'suspended') {
+    await authModel.revokeRefreshToken(storedToken.id);
+    throw new AppError(403, 'Account is not accessible');
+  }
+
   // Revoke old token
   await authModel.revokeRefreshToken(storedToken.id);
 
@@ -201,7 +210,7 @@ export async function refresh(oldRefreshToken: string): Promise<RefreshResult> {
 }
 
 export interface RecoverResult {
-  user: { uid: string; username: string };
+  user: { id: number; uid: string; username: string };
   accessToken: string;
   refreshToken: string;
   newRecoveryKey: string;
@@ -220,10 +229,14 @@ export async function recover(username: string, recoveryKey: string): Promise<Re
     throw new AppError(401, 'Invalid recovery credentials');
   }
 
-  // Verify recovery key against stored hashes
+  // Verify recovery key against stored hashes (support case-insensitive input)
+  const trimmedKey = recoveryKey.trim();
+  const normalizedKey = trimmedKey.toLowerCase();
   let matchedKey: typeof keys[0] | null = null;
   for (const key of keys) {
-    const valid = await bcrypt.compare(recoveryKey, key.key_hash);
+    const valid =
+      (await bcrypt.compare(trimmedKey, key.key_hash)) ||
+      (normalizedKey !== trimmedKey && (await bcrypt.compare(normalizedKey, key.key_hash)));
     if (valid) {
       matchedKey = key;
       break;
@@ -256,7 +269,7 @@ export async function recover(username: string, recoveryKey: string): Promise<Re
   logger.info('Account recovered', { uid: user.uid });
 
   return {
-    user: { uid: user.uid, username: user.username },
+    user: { id: user.id, uid: user.uid, username: user.username },
     accessToken,
     refreshToken,
     newRecoveryKey: newRecoveryKey.plaintext,

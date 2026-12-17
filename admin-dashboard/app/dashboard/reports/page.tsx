@@ -8,7 +8,7 @@ import api from '@/lib/api';
 import ReportTable, { Report } from '@/components/tables/ReportTable';
 import ReportResolveModal from '@/components/modals/ReportResolveModal';
 
-type StatusFilter = 'all' | 'pending' | 'reviewed' | 'resolved';
+type StatusFilter = 'all' | 'open' | 'in_review' | 'resolved' | 'dismissed';
 
 export default function ReportsPage() {
   const { data: session } = useSession();
@@ -34,7 +34,7 @@ export default function ReportsPage() {
     mutationFn: async ({ reportId, resolution }: { reportId: number; resolution: string }) => {
       await api.put(
         `/api/v1/admin/reports/${reportId}`,
-        { status: 'resolved', resolution },
+        { resolution },
         { headers: { Authorization: `Bearer ${session?.user.accessToken}` } }
       );
     },
@@ -54,7 +54,7 @@ export default function ReportsPage() {
 
         {/* Status Filter */}
         <div className="flex items-center gap-2">
-          {(['all', 'pending', 'reviewed', 'resolved'] as StatusFilter[]).map((status) => (
+          {(['all', 'open', 'in_review', 'resolved', 'dismissed'] as StatusFilter[]).map((status) => (
             <button
               key={status}
               onClick={() => setStatusFilter(status)}
@@ -64,7 +64,7 @@ export default function ReportsPage() {
                   : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700/50'
               }`}
             >
-              {status.charAt(0).toUpperCase() + status.slice(1)}
+              {status.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
             </button>
           ))}
         </div>

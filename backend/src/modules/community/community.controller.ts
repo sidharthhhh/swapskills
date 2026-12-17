@@ -85,11 +85,11 @@ export async function upvotePost(req: Request, res: Response, next: NextFunction
     }
 
     const userId = (req as any).user.id;
-    await communityService.upvotePost(postId, userId);
+    const result = await communityService.upvotePost(postId, userId);
 
     res.status(200).json({
       success: true,
-      data: { message: 'Post upvoted' },
+      data: result,
     });
   } catch (err) {
     next(err);
@@ -195,7 +195,8 @@ export async function getPostComments(req: Request, res: Response, next: NextFun
  */
 export async function getTrendingPosts(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const posts = await communityService.getTrendingPosts();
+    const userId = (req as any).user?.id || null;
+    const posts = await communityService.getTrendingPosts(userId);
 
     res.status(200).json({
       success: true,

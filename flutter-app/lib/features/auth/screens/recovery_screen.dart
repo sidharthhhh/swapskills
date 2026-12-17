@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../services/api_service.dart';
 import '../../../services/secure_storage_service.dart';
+import '../providers/auth_provider.dart';
 
 /// Screen for account recovery using a recovery key.
 class RecoveryScreen extends ConsumerStatefulWidget {
@@ -16,12 +17,14 @@ class RecoveryScreen extends ConsumerStatefulWidget {
 
 class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _usernameController = TextEditingController();
   final _recoveryKeyController = TextEditingController();
   bool _isLoading = false;
   String? _error;
 
   @override
   void dispose() {
+    _usernameController.dispose();
     _recoveryKeyController.dispose();
     super.dispose();
   }
@@ -38,19 +41,83 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
       final api = ref.read(apiServiceProvider);
       final response = await api.dio.post(
         '/api/auth/recover',
-        data: {'recoveryKey': _recoveryKeyController.text.trim()},
+        data: {
+          'username': _usernameController.text.trim(),
+          'recoveryKey': _recoveryKeyController.text.trim(),
+        },
       );
 
       if (response.statusCode == 200 && response.data['success'] == true) {
-        final data = response.data['data'];
+        final data = response.data['data'] as Map<String, dynamic>;
         final storage = ref.read(secureStorageServiceProvider);
 
         await storage.saveAccessToken(data['accessToken'] as String);
         await storage.saveRefreshToken(data['refreshToken'] as String);
 
-        if (mounted) {
-          context.go('/home');
+        final user = data['user'] as Map<String, dynamic>? ?? {};
+        final userId = user['id']?.toString() ?? user['uid']?.toString() ?? '';
+        final username = user['username'] as String? ?? _usernameController.text.trim();
+        final newRecoveryKey =
+            (data['recoveryKey'] ?? data['newRecoveryKey']) as String? ?? '';
+
+        if (!mounted) return;
+
+        if (newRecoveryKey.isNotEmpty) {
+          await showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Save Your New Recovery Key'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Your previous recovery key was consumed. Save this new key somewhere safe—you will not see it again:',
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: SelectableText(
+                      newRecoveryKey,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: newRecoveryKey));
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(content: Text('Recovery key copied!')),
+                    );
+                  },
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text('Copy'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Continue'),
+                ),
+              ],
+            ),
+          );
         }
+
+        if (!mounted) return;
+        ref.read(authProvider.notifier).setAuthenticated(
+              userId: userId,
+              username: username,
+            );
+        context.go('/home');
       } else {
         setState(() {
           _error = response.data['message'] as String? ?? 'Recovery failed';
@@ -60,9 +127,11 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
       setState(() {
         if (e.response?.data is Map) {
           final data = e.response!.data as Map;
+          final errObj = data['error'];
           _error = data['message'] as String? ??
-              data['error'] as String? ??
-              'Invalid recovery key';
+              (errObj is Map ? errObj['message'] as String? : null) ??
+              (errObj is String ? errObj : null) ??
+              'Invalid recovery credentials';
         } else {
           _error = 'Unable to connect. Please try again.';
         }
@@ -166,15 +235,32 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
                   const SizedBox(height: 16),
                 ],
 
+                // Username input
+                TextFormField(
+                  controller: _usernameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Username',
+                    hintText: 'e.g. alice_coder',
+                    prefixIcon: Icon(Icons.person_outline_rounded),
+                  ),
+                  textInputAction: TextInputAction.next,
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Please enter your username';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 16),
+
                 // Recovery key input
                 TextFormField(
                   controller: _recoveryKeyController,
                   decoration: const InputDecoration(
                     labelText: 'Recovery Key',
-                    hintText: 'XXXX-XXXX-XXXX-XXXX',
+                    hintText: 'xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx',
                     prefixIcon: Icon(Icons.vpn_key_outlined),
                   ),
-                  textCapitalization: TextCapitalization.characters,
                   inputFormatters: [
                     _RecoveryKeyFormatter(),
                   ],
@@ -183,8 +269,8 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
                       return 'Please enter your recovery key';
                     }
                     final cleaned = value.replaceAll('-', '').trim();
-                    if (cleaned.length < 16) {
-                      return 'Recovery key must be 16 characters (XXXX-XXXX-XXXX-XXXX)';
+                    if (cleaned.length != 32) {
+                      return 'Recovery key must be 32 hex characters';
                     }
                     return null;
                   },
@@ -217,15 +303,17 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
   }
 }
 
-/// Input formatter that auto-inserts dashes in XXXX-XXXX-XXXX-XXXX format.
+/// Input formatter that auto-inserts dashes in 8 groups of 4 hex characters.
 class _RecoveryKeyFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    final text = newValue.text.replaceAll('-', '').toUpperCase();
-    if (text.length > 16) {
+    final text = newValue.text
+        .replaceAll(RegExp(r'[^0-9a-fA-F]'), '')
+        .toLowerCase();
+    if (text.length > 32) {
       return oldValue;
     }
 

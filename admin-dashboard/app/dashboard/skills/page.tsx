@@ -68,7 +68,7 @@ export default function SkillsPage() {
       }, 2000);
     },
     onError: (err: any) => {
-      setAddSkillError(err.response?.data?.message || 'Failed to add skill');
+      setAddSkillError(err.response?.data?.error?.message || err.response?.data?.message || 'Failed to add skill');
       setAddSkillSuccess('');
     },
   });

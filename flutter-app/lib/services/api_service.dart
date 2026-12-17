@@ -17,7 +17,7 @@ final apiServiceProvider = Provider<ApiService>((ref) {
 class ApiService {
   late final Dio dio;
   final Ref _ref;
-  bool _isRefreshing = false;
+  Future<bool>? _refreshFuture;
 
   ApiService(this._ref) {
     dio = Dio(
@@ -54,31 +54,35 @@ class ApiService {
   }
 
   /// Handle 401 errors by attempting token refresh before failing.
+  /// Coalesces concurrent 401 refreshes so parallel requests wait on one refresh call.
   Future<void> _onError(
     DioException error,
     ErrorInterceptorHandler handler,
   ) async {
-    if (error.response?.statusCode == 401 && !_isRefreshing) {
-      _isRefreshing = true;
+    final requestOptions = error.requestOptions;
+    final isAuthEndpoint = requestOptions.path.startsWith('/api/auth/');
+    final alreadyRetried = requestOptions.extra['_retried'] == true;
+
+    if (error.response?.statusCode == 401 && !isAuthEndpoint && !alreadyRetried) {
       try {
-        final refreshed = await _attemptTokenRefresh();
+        _refreshFuture ??= _attemptTokenRefresh().whenComplete(() {
+          _refreshFuture = null;
+        });
+        final refreshed = await _refreshFuture!;
+
         if (refreshed) {
-          // Retry the original request with the new token.
           final storage = _ref.read(secureStorageServiceProvider);
           final newToken = await storage.getAccessToken();
-          final requestOptions = error.requestOptions;
           requestOptions.headers['Authorization'] = 'Bearer $newToken';
+          requestOptions.extra['_retried'] = true;
 
           final response = await dio.fetch(requestOptions);
           handler.resolve(response);
           return;
         }
       } catch (_) {
-        // Refresh failed — clear tokens and propagate the error.
         final storage = _ref.read(secureStorageServiceProvider);
         await storage.clearTokens();
-      } finally {
-        _isRefreshing = false;
       }
     }
     handler.next(error);

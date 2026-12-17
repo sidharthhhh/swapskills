@@ -31,7 +31,9 @@ class ChatRoom {
       partnerUsername: json['partnerUsername'] as String? ??
           json['partner_username'] as String? ??
           'Unknown',
-      lastMessage: json['lastMessage'] as String? ?? json['last_message'] as String?,
+      lastMessage: json['lastMessageContent'] as String? ??
+          json['lastMessage'] as String? ??
+          json['last_message'] as String?,
       lastMessageAt: json['lastMessageAt'] != null
           ? DateTime.tryParse(json['lastMessageAt'] as String)
           : json['last_message_at'] != null
@@ -69,6 +71,7 @@ class MessageReaction {
 class ChatMessage {
   final String id;
   final String senderId;
+  final String senderUsername;
   final String content;
   final String contentType;
   final String? language;
@@ -85,6 +88,7 @@ class ChatMessage {
   const ChatMessage({
     required this.id,
     required this.senderId,
+    this.senderUsername = '',
     required this.content,
     this.contentType = 'text',
     this.language,
@@ -104,6 +108,7 @@ class ChatMessage {
     return ChatMessage(
       id: json['id']?.toString() ?? '',
       senderId: json['senderId']?.toString() ?? json['sender_id']?.toString() ?? '',
+      senderUsername: json['senderUsername'] as String? ?? json['sender_username'] as String? ?? '',
       content: json['content'] as String? ?? '',
       contentType: json['contentType'] as String? ?? json['content_type'] as String? ?? 'text',
       language: json['language'] as String?,
@@ -129,6 +134,7 @@ class ChatMessage {
     return ChatMessage(
       id: id,
       senderId: senderId,
+      senderUsername: senderUsername,
       content: content,
       contentType: contentType,
       language: language,
@@ -214,7 +220,7 @@ final chatRoomsProvider =
 });
 
 /// Provider for messages in a specific room, keyed by roomId.
-final chatMessagesProvider = StateNotifierProvider.family<
+final chatMessagesProvider = StateNotifierProvider.autoDispose.family<
     ChatMessagesNotifier, ChatMessagesState, String>((ref, roomId) {
   return ChatMessagesNotifier(ref, roomId);
 });
@@ -263,8 +269,13 @@ class ChatRoomsNotifier extends StateNotifier<ChatRoomsState> {
     }
   }
 
-  /// Update a room's last message when a new message arrives via socket.
-  void updateRoomLastMessage(String roomId, String message, DateTime timestamp) {
+  /// Update a room's last message when a new message arrives.
+  void updateRoomLastMessage(
+    String roomId,
+    String message,
+    DateTime timestamp, {
+    bool incrementUnread = true,
+  }) {
     final updatedRooms = state.rooms.map((room) {
       if (room.id == roomId) {
         return ChatRoom(
@@ -273,7 +284,7 @@ class ChatRoomsNotifier extends StateNotifier<ChatRoomsState> {
           partnerUsername: room.partnerUsername,
           lastMessage: message,
           lastMessageAt: timestamp,
-          unreadCount: room.unreadCount + 1,
+          unreadCount: incrementUnread ? room.unreadCount + 1 : room.unreadCount,
         );
       }
       return room;
@@ -323,40 +334,51 @@ class ChatMessagesNotifier extends StateNotifier<ChatMessagesState> {
           '';
       if (messageRoomId == roomId || data['chat_room_id']?.toString() == roomId) {
         final message = ChatMessage.fromJson(data);
-        state = state.copyWith(
-          messages: [...state.messages, message],
-        );
+        final exists = state.messages.any((m) => m.id == message.id);
+        if (!exists) {
+          state = state.copyWith(
+            messages: [...state.messages, message],
+          );
+        }
       }
-      // Also update the rooms list
+      // Also update the rooms list without incrementing unread for the currently open room
+      final targetRoomId = messageRoomId.isNotEmpty ? messageRoomId : roomId;
       _ref.read(chatRoomsProvider.notifier).updateRoomLastMessage(
-            messageRoomId.isNotEmpty ? messageRoomId : roomId,
+            targetRoomId,
             data['content'] as String? ?? '',
             DateTime.now(),
+            incrementUnread: targetRoomId != roomId,
           );
     };
 
     socketService.onTyping = (data) {
       final typingRoomId = data['roomId']?.toString() ?? data['room_id']?.toString() ?? '';
-      if (typingRoomId == roomId) {
-        final userId = data['userId']?.toString() ?? data['user_id']?.toString() ?? '';
-        _ref.read(typingIndicatorProvider(roomId).notifier).state = userId;
-        // Clear typing indicator after 3 seconds
-        Future.delayed(const Duration(seconds: 3), () {
-          if (mounted) {
-            _ref.read(typingIndicatorProvider(roomId).notifier).state = null;
-          }
-        });
+      if (typingRoomId == roomId || typingRoomId.isEmpty) {
+        final typingUser = data['username']?.toString() ??
+            data['userId']?.toString() ??
+            data['user_id']?.toString() ??
+            '';
+        if (typingUser.isNotEmpty) {
+          _ref.read(typingIndicatorProvider(roomId).notifier).state = typingUser;
+          // Clear typing indicator after 3 seconds
+          Future.delayed(const Duration(seconds: 3), () {
+            if (mounted) {
+              _ref.read(typingIndicatorProvider(roomId).notifier).state = null;
+            }
+          });
+        }
       }
     };
 
     socketService.onReadReceipt = (data) {
       final readRoomId = data['roomId']?.toString() ?? data['room_id']?.toString() ?? '';
-      if (readRoomId == roomId) {
+      if (readRoomId == roomId || readRoomId.isEmpty) {
         // Mark messages as read
         final updatedMessages = state.messages.map((msg) {
           return ChatMessage(
             id: msg.id,
             senderId: msg.senderId,
+            senderUsername: msg.senderUsername,
             content: msg.content,
             contentType: msg.contentType,
             language: msg.language,
@@ -375,8 +397,30 @@ class ChatMessagesNotifier extends StateNotifier<ChatMessagesState> {
       }
     };
 
+    socketService.onReactionUpdated = (data) {
+      final eventRoomId = data['roomId']?.toString() ?? '';
+      final messageId = data['messageId']?.toString() ?? '';
+      if ((eventRoomId.isEmpty || eventRoomId == roomId) && messageId.isNotEmpty) {
+        final rawReactions = data['reactions'] as List<dynamic>? ?? [];
+        final updatedReactions = rawReactions
+            .map((r) => MessageReaction.fromJson(Map<String, dynamic>.from(r as Map)))
+            .toList();
+        _applyReactionsToMessage(messageId, updatedReactions);
+      }
+    };
+
     // Join the room
     socketService.joinRoom(roomId);
+  }
+
+  void _applyReactionsToMessage(String messageId, List<MessageReaction> reactions) {
+    final updated = state.messages.map((msg) {
+      if (msg.id == messageId) {
+        return msg.copyWithReactions(reactions);
+      }
+      return msg;
+    }).toList();
+    state = state.copyWith(messages: updated);
   }
 
   /// Fetch message history from the backend with pagination.
@@ -451,14 +495,15 @@ class ChatMessagesNotifier extends StateNotifier<ChatMessagesState> {
   ]) async {
     try {
       final api = _ref.read(apiServiceProvider);
-      // Use REST API to send message (Socket.IO doesn't work reliably on web)
+      final parsedReplyToId = replyToId != null ? int.tryParse(replyToId) : null;
+      // Send via REST API for reliable delivery across web/mobile, and Socket.IO broadcasts to partner
       final response = await api.dio.post(
         '/api/v1/chat/rooms/$roomId/messages',
         data: {
           'content': content,
           'contentType': contentType,
           if (language != null) 'language': language,
-          if (replyToId != null) 'replyToId': replyToId,
+          if (parsedReplyToId != null) 'replyToId': parsedReplyToId,
           if (fileUrl != null) 'fileUrl': fileUrl,
           if (fileName != null) 'fileName': fileName,
           if (fileSize != null) 'fileSize': fileSize,
@@ -466,8 +511,21 @@ class ChatMessagesNotifier extends StateNotifier<ChatMessagesState> {
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        // Refresh messages to show the new one
-        await fetchMessages();
+        final msgData = response.data is Map ? response.data['data'] : null;
+        if (msgData is Map) {
+          final created = ChatMessage.fromJson(Map<String, dynamic>.from(msgData));
+          if (!state.messages.any((m) => m.id == created.id)) {
+            state = state.copyWith(messages: [...state.messages, created]);
+          }
+          _ref.read(chatRoomsProvider.notifier).updateRoomLastMessage(
+                roomId,
+                created.content,
+                created.createdAt,
+                incrementUnread: false,
+              );
+        } else {
+          await fetchMessages();
+        }
       }
     } catch (_) {
       // Fallback: try socket
@@ -476,16 +534,36 @@ class ChatMessagesNotifier extends StateNotifier<ChatMessagesState> {
     }
   }
 
+  /// Toggle a reaction on a message (removes if currentUsername already reacted).
+  Future<void> toggleReaction(ChatMessage message, String emoji, String currentUsername) async {
+    final alreadyReacted = currentUsername.isNotEmpty &&
+        message.reactions.any((r) => r.emoji == emoji && r.users.contains(currentUsername));
+    if (alreadyReacted) {
+      await removeReaction(message.id, emoji);
+    } else {
+      await addReaction(message.id, emoji);
+    }
+  }
+
   /// Add a reaction to a message.
   Future<void> addReaction(String messageId, String emoji) async {
     try {
       final api = _ref.read(apiServiceProvider);
-      await api.dio.post(
+      final response = await api.dio.post(
         '/api/v1/chat/rooms/$roomId/messages/$messageId/reactions',
         data: {'emoji': emoji},
       );
-      // Refresh messages to show updated reactions
-      await fetchMessages();
+      final rawReactions = response.data?['data']?['reactions'] as List<dynamic>?;
+      if (rawReactions != null) {
+        _applyReactionsToMessage(
+          messageId,
+          rawReactions
+              .map((r) => MessageReaction.fromJson(Map<String, dynamic>.from(r as Map)))
+              .toList(),
+        );
+      } else {
+        await fetchMessages();
+      }
     } catch (_) {
       // Silently fail
     }
@@ -495,11 +573,20 @@ class ChatMessagesNotifier extends StateNotifier<ChatMessagesState> {
   Future<void> removeReaction(String messageId, String emoji) async {
     try {
       final api = _ref.read(apiServiceProvider);
-      await api.dio.delete(
+      final response = await api.dio.delete(
         '/api/v1/chat/rooms/$roomId/messages/$messageId/reactions/${Uri.encodeComponent(emoji)}',
       );
-      // Refresh messages to show updated reactions
-      await fetchMessages();
+      final rawReactions = response.data?['data']?['reactions'] as List<dynamic>?;
+      if (rawReactions != null) {
+        _applyReactionsToMessage(
+          messageId,
+          rawReactions
+              .map((r) => MessageReaction.fromJson(Map<String, dynamic>.from(r as Map)))
+              .toList(),
+        );
+      } else {
+        await fetchMessages();
+      }
     } catch (_) {
       // Silently fail
     }
@@ -511,11 +598,12 @@ class ChatMessagesNotifier extends StateNotifier<ChatMessagesState> {
     socketService.sendTyping(roomId);
   }
 
-  /// Send read receipt.
+  /// Send read receipt via REST (persists to DB and broadcasts) + socket.
   void sendRead() {
     final socketService = _ref.read(socketServiceProvider);
     socketService.sendRead(roomId);
     _ref.read(chatRoomsProvider.notifier).clearUnread(roomId);
+    _ref.read(apiServiceProvider).dio.post('/api/v1/chat/rooms/$roomId/read').then((_) {}, onError: (_) {});
   }
 
   @override
@@ -525,6 +613,7 @@ class ChatMessagesNotifier extends StateNotifier<ChatMessagesState> {
     socketService.onNewMessage = null;
     socketService.onTyping = null;
     socketService.onReadReceipt = null;
+    socketService.onReactionUpdated = null;
     super.dispose();
   }
 }

@@ -103,7 +103,11 @@ export default function UserDetailPage() {
 
       await api.put(
         endpoint,
-        { status: statusMap[action] || action, reason: reason || `Admin action: ${action}` },
+        {
+          status: statusMap[action] || action,
+          reason: reason || `Admin action: ${action}`,
+          ...(duration !== undefined ? { duration } : {}),
+        },
         { headers: { Authorization: `Bearer ${token}` } }
       );
     },
@@ -145,21 +149,22 @@ export default function UserDetailPage() {
 
   const statusStyles: Record<string, string> = {
     active: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
+    suspended: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300',
     banned: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
     cooldown: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300',
     unknown: 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-300',
   };
 
   const eventTypeStyles: Record<string, string> = {
-    EXCHANGE_COMPLETE: 'text-green-600 dark:text-green-400',
-    ENDORSEMENT: 'text-green-600 dark:text-green-400',
-    SESSION_COMPLETE: 'text-green-600 dark:text-green-400',
-    POSITIVE_FEEDBACK: 'text-green-600 dark:text-green-400',
-    GHOST: 'text-red-600 dark:text-red-400',
-    NO_SHOW: 'text-red-600 dark:text-red-400',
-    IGNORED_REQUEST: 'text-yellow-600 dark:text-yellow-400',
-    REPORT: 'text-red-600 dark:text-red-400',
-    SUSPENDED: 'text-red-600 dark:text-red-400',
+    exchange_complete: 'text-green-600 dark:text-green-400',
+    endorsement_received: 'text-green-600 dark:text-green-400',
+    session_complete: 'text-green-600 dark:text-green-400',
+    positive_feedback: 'text-green-600 dark:text-green-400',
+    ghosting_penalty: 'text-red-600 dark:text-red-400',
+    no_show_penalty: 'text-red-600 dark:text-red-400',
+    ignored_request: 'text-yellow-600 dark:text-yellow-400',
+    report_resolved: 'text-red-600 dark:text-red-400',
+    suspended: 'text-red-600 dark:text-red-400',
   };
 
   return (

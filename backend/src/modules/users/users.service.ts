@@ -20,6 +20,7 @@ export async function getOwnProfile(userId: number) {
   const learnSkills = await usersModel.getLearnSkills(userId);
 
   return {
+    id: profile.id,
     uid: profile.uid,
     username: profile.username,
     bio: profile.bio,
@@ -48,6 +49,7 @@ export async function getPublicProfile(uid: string) {
   const learnSkills = await usersModel.getLearnSkills(user.id);
 
   return {
+    id: user.id,
     uid: profile.uid,
     username: profile.username,
     bio: profile.bio,

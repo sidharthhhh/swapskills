@@ -6,12 +6,13 @@ import { z } from 'zod';
 
 // POST / — schedule a session
 export const createSessionSchema = z.object({
-  matchId: z.number().int().positive(),
-  skillId: z.number().int().positive(),
+  matchId: z.coerce.number().int().positive(),
+  skillId: z.coerce.number().int().positive().optional(),
   scheduledAt: z.string().refine((val) => !isNaN(Date.parse(val)), {
     message: 'Invalid date format',
   }),
-  durationMin: z.number().int().min(15).max(180).optional().default(60),
+  durationMin: z.coerce.number().int().min(15).max(180).optional(),
+  duration: z.coerce.number().int().min(15).max(180).optional(),
 });
 
 export type CreateSessionInput = z.infer<typeof createSessionSchema>;

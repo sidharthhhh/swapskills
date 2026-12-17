@@ -163,13 +163,13 @@ export default function MatchDetailPage() {
             <div className="grid grid-cols-2 gap-4">
               <div className="text-center p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                 <p className="text-2xl font-bold text-gray-900 dark:text-white">
-                  {match.chat_summary.message_count}
+                  {match.chat_summary?.message_count ?? 0}
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Total Messages</p>
               </div>
               <div className="text-center p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                 <p className="text-sm font-medium text-gray-900 dark:text-white">
-                  {match.chat_summary.last_activity
+                  {match.chat_summary?.last_activity
                     ? new Date(match.chat_summary.last_activity).toLocaleDateString()
                     : 'No activity'}
                 </p>

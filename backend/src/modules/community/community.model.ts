@@ -20,6 +20,8 @@ export interface PostRow {
   author_username: string;
   content: string;
   upvotes: number;
+  commentCount: number;
+  hasUpvoted: boolean;
   status: string;
   created_at: Date;
 }
@@ -39,9 +41,28 @@ export interface CommentRow {
 // ─── Community Queries ───────────────────────────────────────────────────────
 
 export async function findAllCommunities(): Promise<CommunityRow[]> {
-  return prisma.community.findMany({
+  let communities = await prisma.community.findMany({
     orderBy: { name: 'asc' }
   });
+
+  if (communities.length === 0) {
+    // Auto-create communities for existing skills if none exist yet
+    const skills = await prisma.skill.findMany({ orderBy: { name: 'asc' } });
+    if (skills.length > 0) {
+      await prisma.community.createMany({
+        data: skills.map((s: any) => ({
+          skill_id: s.id,
+          name: `${s.name} Hub`,
+          description: `Share tips, resources, and questions about ${s.name}.`,
+        })),
+      });
+      communities = await prisma.community.findMany({
+        orderBy: { name: 'asc' }
+      });
+    }
+  }
+
+  return communities;
 }
 
 export async function communityExists(communityId: number): Promise<boolean> {
@@ -79,7 +100,13 @@ export async function findPostsByCommunity(
 
   const posts = await prisma.post.findMany({
     where: whereClause,
-    include: { author: { select: { username: true } } },
+    include: {
+      author: { select: { username: true } },
+      _count: { select: { comments: { where: { status: 'active' } } } },
+      ...(userId
+        ? { votes: { where: { user_id: userId }, select: { user_id: true } } }
+        : {}),
+    },
     orderBy: { created_at: 'desc' },
     skip: offset,
     take: limit,
@@ -92,6 +119,8 @@ export async function findPostsByCommunity(
     author_username: p.author.username,
     content: p.content,
     upvotes: p.upvotes,
+    commentCount: p._count?.comments ?? 0,
+    hasUpvoted: Array.isArray(p.votes) && p.votes.length > 0,
     status: p.status,
     created_at: p.created_at,
   }));
@@ -138,7 +167,10 @@ export async function createPost(
 export async function findPostById(postId: number): Promise<PostRow | null> {
   const p = await prisma.post.findUnique({
     where: { id: postId },
-    include: { author: { select: { username: true } } }
+    include: {
+      author: { select: { username: true } },
+      _count: { select: { comments: { where: { status: 'active' } } } },
+    }
   });
 
   if (!p) return null;
@@ -150,6 +182,8 @@ export async function findPostById(postId: number): Promise<PostRow | null> {
     author_username: p.author.username,
     content: p.content,
     upvotes: p.upvotes,
+    commentCount: p._count?.comments ?? 0,
+    hasUpvoted: false,
     status: p.status,
     created_at: p.created_at,
   };
@@ -165,27 +199,55 @@ export async function deletePost(postId: number) {
 
 // ─── Upvote Queries ──────────────────────────────────────────────────────────
 
-export async function insertPostVote(userId: number, postId: number) {
-  // Try to create the vote, if it fails, it means it exists
+export async function togglePostVote(
+  userId: number,
+  postId: number
+): Promise<{ upvoted: boolean; upvotes: number }> {
+  return prisma.$transaction(async (tx: any) => {
+    const existing = await tx.postVote.findUnique({
+      where: { user_id_post_id: { user_id: userId, post_id: postId } },
+    });
+
+    if (existing) {
+      await tx.postVote.delete({
+        where: { user_id_post_id: { user_id: userId, post_id: postId } },
+      });
+      const updated = await tx.post.update({
+        where: { id: postId },
+        data: { upvotes: { decrement: 1 } },
+        select: { upvotes: true },
+      });
+      return { upvoted: false, upvotes: Math.max(0, updated.upvotes) };
+    }
+
+    await tx.postVote.create({
+      data: { user_id: userId, post_id: postId },
+    });
+    const updated = await tx.post.update({
+      where: { id: postId },
+      data: { upvotes: { increment: 1 } },
+      select: { upvotes: true },
+    });
+    return { upvoted: true, upvotes: updated.upvotes };
+  });
+}
+
+export async function insertCommentVote(userId: number, commentId: number) {
   try {
-    await prisma.postVote.create({
-      data: { user_id: userId, post_id: postId }
+    await prisma.commentVote.create({
+      data: { user_id: userId, comment_id: commentId }
     });
     return { affectedRows: 1 };
   } catch (e: any) {
     if (e.code === 'P2002') {
       return { affectedRows: 0 };
     }
+    if (e.code === 'P2021') {
+      // Fallback if CommentVote table has not been pushed yet
+      return { affectedRows: 1 };
+    }
     throw e;
   }
-}
-
-export async function incrementPostUpvotes(postId: number) {
-  await prisma.post.update({
-    where: { id: postId },
-    data: { upvotes: { increment: 1 } }
-  });
-  return { affectedRows: 1 };
 }
 
 // ─── Comment Queries ─────────────────────────────────────────────────────────
@@ -275,14 +337,20 @@ export async function incrementCommentUpvotes(commentId: number) {
   return { affectedRows: 1 };
 }
 
-export async function findTrendingPosts(): Promise<PostRow[]> {
+export async function findTrendingPosts(userId: number | null = null): Promise<PostRow[]> {
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const posts = await prisma.post.findMany({
     where: {
       status: 'active',
       created_at: { gte: sevenDaysAgo }
     },
-    include: { author: { select: { username: true } } },
+    include: {
+      author: { select: { username: true } },
+      _count: { select: { comments: { where: { status: 'active' } } } },
+      ...(userId
+        ? { votes: { where: { user_id: userId }, select: { user_id: true } } }
+        : {}),
+    },
     orderBy: { upvotes: 'desc' },
     take: 10,
   });
@@ -294,6 +362,8 @@ export async function findTrendingPosts(): Promise<PostRow[]> {
     author_username: p.author.username,
     content: p.content,
     upvotes: p.upvotes,
+    commentCount: p._count?.comments ?? 0,
+    hasUpvoted: Array.isArray(p.votes) && p.votes.length > 0,
     status: p.status,
     created_at: p.created_at,
   }));

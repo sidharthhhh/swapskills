@@ -1,8 +1,19 @@
 import { Server, Namespace, Socket } from 'socket.io';
-import { verifyToken } from '../utils/tokenService';
+import { verifyTokenWithRevocation } from '../utils/tokenService';
 import { logger } from '../config/logger';
 import { checkSocketRateLimit } from './rateLimiter';
 import * as chatService from '../modules/chat/chat.service';
+
+function parsePositiveInt(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = parseInt(value.trim(), 10);
+    return parsed > 0 ? parsed : null;
+  }
+  return null;
+}
 
 /**
  * Authenticated socket interface with user data attached.
@@ -37,7 +48,7 @@ export function registerChatHandler(io: Server): void {
         return next(new Error('Authentication required'));
       }
 
-      const payload = verifyToken(token);
+      const payload = await verifyTokenWithRevocation(token);
 
       if (!payload.sub) {
         return next(new Error('Invalid token payload'));
@@ -83,7 +94,7 @@ export function registerChatHandler(io: Server): void {
 
     // ─── join_room ────────────────────────────────────────────────────────
 
-    socket.on('join_room', async (data: { roomId: number }) => {
+    socket.on('join_room', async (data: { roomId: number | string }) => {
       try {
         // Rate limit check
         const allowed = await checkSocketRateLimit(userId);
@@ -92,9 +103,8 @@ export function registerChatHandler(io: Server): void {
           return;
         }
 
-        const { roomId } = data;
-
-        if (!roomId || typeof roomId !== 'number') {
+        const roomId = parsePositiveInt(data?.roomId);
+        if (!roomId) {
           socket.emit('error', { code: 'INVALID_INPUT', message: 'Invalid room ID' });
           return;
         }
@@ -105,6 +115,7 @@ export function registerChatHandler(io: Server): void {
         // Join the Socket.IO room
         const roomName = `room:${roomId}`;
         socket.join(roomName);
+        socket.emit('room_joined', { roomId });
 
         logger.info('User joined chat room', { userId, username, roomId });
       } catch (err) {
@@ -117,7 +128,7 @@ export function registerChatHandler(io: Server): void {
 
     socket.on(
       'send_message',
-      async (data: { roomId: number; content: string; contentType?: 'text' | 'code' | 'image' | 'file'; language?: string; replyToId?: number; fileUrl?: string; fileName?: string; fileSize?: number }) => {
+      async (data: { roomId: number | string; content: string; contentType?: 'text' | 'code' | 'image' | 'file'; language?: string; replyToId?: number | string; fileUrl?: string; fileName?: string; fileSize?: number }) => {
         try {
           // Rate limit check
           const allowed = await checkSocketRateLimit(userId);
@@ -126,9 +137,10 @@ export function registerChatHandler(io: Server): void {
             return;
           }
 
-          const { roomId, content, contentType, language, replyToId, fileUrl, fileName, fileSize } = data;
+          const roomId = parsePositiveInt(data?.roomId);
+          const { content, contentType, language, replyToId, fileUrl, fileName, fileSize } = data || {};
 
-          if (!roomId || typeof roomId !== 'number') {
+          if (!roomId) {
             socket.emit('error', { code: 'INVALID_INPUT', message: 'Invalid room ID' });
             return;
           }
@@ -141,6 +153,8 @@ export function registerChatHandler(io: Server): void {
           // Verify user is a participant
           await chatService.verifyRoomParticipant(roomId, userId);
 
+          const parsedReplyToId = replyToId !== undefined ? parsePositiveInt(replyToId) : null;
+
           // Sanitize, persist, and get the message object
           const message = await chatService.sendMessage(
             roomId,
@@ -148,7 +162,7 @@ export function registerChatHandler(io: Server): void {
             content,
             contentType || 'text',
             language || null,
-            replyToId || null,
+            parsedReplyToId,
             fileUrl || null,
             fileName || null,
             fileSize || null
@@ -166,7 +180,7 @@ export function registerChatHandler(io: Server): void {
 
     // ─── typing ───────────────────────────────────────────────────────────
 
-    socket.on('typing', async (data: { roomId: number }) => {
+    socket.on('typing', async (data: { roomId: number | string }) => {
       try {
         // Rate limit check
         const allowed = await checkSocketRateLimit(userId);
@@ -174,15 +188,17 @@ export function registerChatHandler(io: Server): void {
           return; // Silently drop typing events when rate limited
         }
 
-        const { roomId } = data;
-
-        if (!roomId || typeof roomId !== 'number') {
+        const roomId = parsePositiveInt(data?.roomId);
+        if (!roomId) {
           return;
         }
 
+        // Verify user is a participant before broadcasting
+        await chatService.verifyRoomParticipant(roomId, userId);
+
         // Broadcast typing indicator to other participants in the room
         const roomName = `room:${roomId}`;
-        socket.to(roomName).emit('typing', { username });
+        socket.to(roomName).emit('typing', { roomId, userId, username });
       } catch {
         // Silently ignore typing errors
       }
@@ -190,7 +206,7 @@ export function registerChatHandler(io: Server): void {
 
     // ─── read ─────────────────────────────────────────────────────────────
 
-    socket.on('read', async (data: { roomId: number }) => {
+    socket.on('read', async (data: { roomId: number | string }) => {
       try {
         // Rate limit check
         const allowed = await checkSocketRateLimit(userId);
@@ -199,9 +215,8 @@ export function registerChatHandler(io: Server): void {
           return;
         }
 
-        const { roomId } = data;
-
-        if (!roomId || typeof roomId !== 'number') {
+        const roomId = parsePositiveInt(data?.roomId);
+        if (!roomId) {
           socket.emit('error', { code: 'INVALID_INPUT', message: 'Invalid room ID' });
           return;
         }
@@ -214,7 +229,7 @@ export function registerChatHandler(io: Server): void {
 
         // Emit read receipt to all in the room
         const roomName = `room:${roomId}`;
-        chatNamespace.to(roomName).emit('read_receipt', { readAt, readerId: userId });
+        chatNamespace.to(roomName).emit('read_receipt', { roomId, readAt, readerId: userId });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to mark as read';
         socket.emit('error', { code: 'READ_FAILED', message });
